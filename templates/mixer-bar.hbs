@@ -1,0 +1,95 @@
+<footer class="fam-mixer-bar">
+  <div class="fam-mixer-header">
+    <div class="fam-mixer-status">
+      <i class="fa-solid fa-sliders"></i>
+      <strong>{{localize "FAM.Mixer.Title"}}</strong>
+      {{#if activeSummary}}
+        <span class="fam-mixer-active-label">{{activeSummary}}</span>
+      {{else unless hasAnyAudio}}
+        <span class="fam-mixer-idle">{{localize "FAM.Mixer.Idle"}}</span>
+      {{/if}}
+      {{#if activeStingers.length}}
+        <span class="fam-mixer-sfx-pill">
+          <i class="fa-solid fa-bolt"></i> {{activeStingers.length}} SFX
+        </span>
+      {{/if}}
+    </div>
+
+    {{#if hasAnyAudio}}
+      <button type="button" class="fam-btn fam-btn-danger-sm" data-action="stopAll">
+        <i class="fa-solid fa-volume-xmark"></i> {{localize "FAM.Mixer.FadeOut"}}
+      </button>
+    {{/if}}
+  </div>
+
+  {{#if hasAnyAudio}}
+    <div class="fam-mixer-tracks">
+      {{#if tracks.length}}
+        {{#if activeStingers.length}}
+          <div class="fam-mixer-section-label"><i class="fa-solid fa-layer-group"></i> Soundscapes &amp; Playlists</div>
+        {{/if}}
+        {{#each tracks as |track|}}
+          <div class="fam-mixer-track" data-playlist-id="{{track.playlistId}}" data-sound-id="{{track.soundId}}">
+            <button type="button" class="fam-icon-btn {{#if track.muted}}is-muted{{/if}}"
+                    title="{{#if track.muted}}{{localize 'FAM.Mixer.Unmute'}}{{else}}{{localize 'FAM.Mixer.Mute'}}{{/if}}"
+                    data-action="toggleTrackMute" data-playlist-id="{{track.playlistId}}" data-sound-id="{{track.soundId}}">
+              <i class="fa-solid {{#if track.muted}}fa-volume-xmark{{else}}fa-volume-high{{/if}}"></i>
+            </button>
+
+            <div class="fam-mixer-track-info">
+              <span class="fam-mixer-track-name" title="{{track.playlistName}} — {{track.soundName}}">{{track.soundName}}</span>
+              <span class="fam-mixer-track-playlist">{{track.playlistName}}</span>
+            </div>
+
+            <input type="range" class="fam-volume-slider" min="0" max="1" step="0.01"
+                   value="{{track.sliderValue}}"
+                   data-playlist-id="{{track.playlistId}}" data-sound-id="{{track.soundId}}">
+            <span class="fam-volume-pct">{{track.volumePercent}}%</span>
+
+            {{#if track.inTrackSet}}
+              <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Mixer.NextTrack'}}"
+                      data-action="nextTrackInSet" data-playlist-id="{{track.playlistId}}" data-sound-id="{{track.soundId}}">
+                <i class="fa-solid fa-forward-step"></i>
+              </button>
+            {{/if}}
+
+            <button type="button" class="fam-icon-btn fam-danger" title="{{localize 'FAM.Soundscapes.Stop'}}"
+                    data-action="stopTrack" data-playlist-id="{{track.playlistId}}" data-sound-id="{{track.soundId}}">
+              <i class="fa-solid fa-stop"></i>
+            </button>
+          </div>
+        {{/each}}
+      {{/if}}
+
+      {{#if activeStingers.length}}
+        <div class="fam-mixer-section-label fam-mixer-section-sfx"><i class="fa-solid fa-bolt"></i> SFX / Stingers</div>
+        {{#each activeStingers as |sfx|}}
+          <div class="fam-mixer-track fam-mixer-sfx-track {{#if sfx.pending}}is-pending{{/if}}" data-stinger-entry-id="{{sfx.id}}">
+            <button type="button" class="fam-icon-btn {{#if sfx.muted}}is-muted{{/if}}"
+                    title="{{#if sfx.muted}}{{localize 'FAM.Mixer.Unmute'}}{{else}}{{localize 'FAM.Mixer.Mute'}}{{/if}}"
+                    data-action="toggleStingerMute" data-stinger-entry-id="{{sfx.id}}">
+              <i class="fa-solid {{#if sfx.muted}}fa-volume-xmark{{else}}fa-bolt{{/if}}"></i>
+            </button>
+
+            <div class="fam-mixer-track-info">
+              <span class="fam-mixer-track-name" title="{{sfx.stingerName}} — {{sfx.soundName}}">
+                {{sfx.soundName}}
+                {{#if sfx.pending}}<span class="fam-badge fam-badge-warn">+{{sfx.delaySec}}s</span>{{/if}}
+              </span>
+              <span class="fam-mixer-track-playlist">{{sfx.stingerName}} &middot; {{sfx.channel}}</span>
+            </div>
+
+            <input type="range" class="fam-volume-slider" min="0" max="1" step="0.01"
+                   value="{{sfx.sliderValue}}" data-stinger-entry-id="{{sfx.id}}">
+            <span class="fam-volume-pct">{{sfx.volumePercent}}%</span>
+
+            <button type="button" class="fam-icon-btn fam-danger" title="{{localize 'FAM.Soundscapes.Stop'}}"
+                    data-action="stopStingerTrack" data-stinger-entry-id="{{sfx.id}}">
+              <i class="fa-solid fa-stop"></i>
+            </button>
+          </div>
+        {{/each}}
+      {{/if}}
+    </div>
+  {{/if}}
+</footer>

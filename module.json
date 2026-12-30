@@ -1,0 +1,29 @@
+{
+  "id": "foundry-audio-manager",
+  "title": "Foundry Audio Manager",
+  "description": "Build reusable multi-layer soundscapes and a one-shot SFX soundboard from your existing Foundry playlists, with crossfading, layering, a live mixer, and Scene/Combat automation.",
+  "version": "0.1.0",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "Chase"
+    }
+  ],
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/audio-manager.css"
+  ],
+  "socket": true,
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="tracksets">
+  <div class="fam-toolbar">
+    <div class="fam-search-wrap">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="search" class="fam-search" name="trackSetSearch" value="{{trackSetSearchQuery}}"
+             placeholder="{{localize 'FAM.TrackSets.SearchPlaceholder'}}" autocomplete="off">
+    </div>
+    <button type="button" class="fam-btn fam-btn-primary" data-action="createTrackSet">
+      <i class="fa-solid fa-plus"></i> {{localize "FAM.TrackSets.Add"}}
+    </button>
+  </div>
+
+  <div class="fam-scroll-area">
+    {{#if trackSets.length}}
+      <div class="fam-card-grid">
+        {{#each trackSets as |ts|}}
+          <article class="fam-card fam-trackset-lib-card" data-trackset-id="{{ts.id}}">
+            <header class="fam-card-header">
+              <div class="fam-card-title-wrap">
+                <span class="fam-badge fam-badge-ts">
+                  <i class="fa-solid {{#if ts.isShuffle}}fa-shuffle{{else}}fa-arrow-down-short-wide{{/if}}"></i>
+                </span>
+                <h3 class="fam-card-title">{{ts.name}}</h3>
+              </div>
+              <div class="fam-card-menu">
+                <button type="button" class="fam-icon-btn" title="{{localize 'FAM.TrackSets.TitleEdit'}}"
+                        data-action="editTrackSet" data-trackset-id="{{ts.id}}">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" class="fam-icon-btn fam-danger" title="Delete"
+                        data-action="deleteTrackSet" data-trackset-id="{{ts.id}}">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </header>
+
+            <div class="fam-card-meta">
+              <span><i class="fa-solid fa-music"></i> {{ts.trackSummary}}</span>
+              <span>{{ts.usageSummary}}</span>
+            </div>
+
+            {{#if ts.previewTracks.length}}
+              <ul class="fam-ts-preview-list">
+                {{#each ts.previewTracks as |name|}}
+                  <li>{{name}}</li>
+                {{/each}}
+                {{#if ts.moreCount}}
+                  <li class="fam-ts-more">+{{ts.moreCount}} more…</li>
+                {{/if}}
+              </ul>
+            {{/if}}
+          </article>
+        {{/each}}
+      </div>
+    {{else}}
+      <div class="fam-empty-state">
+        <i class="fa-solid fa-list-ul"></i>
+        <p>{{#if hasAnyTrackSets}}{{localize "FAM.TrackSets.NoMatches"}}{{else}}{{localize "FAM.TrackSets.Empty"}}{{/if}}</p>
+      </div>
+    {{/if}}
+  </div>
+</section>

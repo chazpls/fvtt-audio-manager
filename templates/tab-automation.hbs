@@ -1,0 +1,88 @@
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="automation">
+  <div class="fam-scroll-area fam-automation-layout">
+    <fieldset class="fam-fieldset">
+      <legend><i class="fa-solid fa-swords"></i> {{localize "FAM.Automation.CombatHeader"}}</legend>
+
+      <div class="fam-form-row">
+        <label class="fam-checkbox-label">
+          <input type="checkbox" name="combatEnabled" {{#if combat.enabled}}checked{{/if}}>
+          <span>{{localize "FAM.Automation.CombatEnabled"}}</span>
+        </label>
+      </div>
+
+      <div class="fam-form-row">
+        <label for="fam-combat-soundscape">{{localize "FAM.Automation.CombatSoundscape"}}</label>
+        <select id="fam-combat-soundscape" name="combatSoundscapeId">
+          <option value="">{{localize "FAM.Automation.None"}}</option>
+          {{#each allSoundscapes as |sc|}}
+            <option value="{{sc.id}}" {{#if sc.isCombatSelected}}selected{{/if}}>{{sc.name}}</option>
+          {{/each}}
+        </select>
+      </div>
+
+      <div class="fam-form-row">
+        <label for="fam-combat-mode">{{localize "FAM.Automation.CombatMode"}}</label>
+        <select id="fam-combat-mode" name="combatMode">
+          <option value="override" {{#if combat.isOverride}}selected{{/if}}>{{localize "FAM.Automation.ModeOverride"}}</option>
+          <option value="layer" {{#if combat.isLayer}}selected{{/if}}>{{localize "FAM.Automation.ModeLayer"}}</option>
+        </select>
+      </div>
+
+      <div class="fam-form-row">
+        <label class="fam-checkbox-label">
+          <input type="checkbox" name="combatRestoreOnEnd" {{#if combat.restoreOnEnd}}checked{{/if}}>
+          <span>{{localize "FAM.Automation.CombatRestore"}}</span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="fam-fieldset">
+      <legend><i class="fa-solid fa-map"></i> {{localize "FAM.Automation.ScenesHeader"}}</legend>
+      <div class="fam-scenes-toolbar">
+        <p class="fam-hint">{{localize "FAM.Automation.ScenesHint"}}</p>
+        <button type="button" class="fam-btn fam-btn-primary" data-action="addSceneTrigger">
+          <i class="fa-solid fa-plus"></i> {{localize "FAM.Automation.AddSceneTrigger"}}
+        </button>
+      </div>
+
+      {{#if configuredScenes.length}}
+        <div class="fam-scene-list">
+          {{#each configuredScenes as |scene|}}
+            <div class="fam-scene-row {{#if scene.active}}is-active-scene{{/if}}">
+              <span class="fam-scene-name">
+                {{#if scene.active}}<i class="fa-solid fa-bullseye" title="Active Scene"></i>{{/if}}
+                {{scene.name}}
+              </span>
+
+              <div class="fam-scene-sc-pills">
+                {{#each scene.soundscapes as |sc|}}
+                  <span class="fam-scene-sc-pill {{#if sc.isPrimary}}is-primary{{else}}is-layer{{/if}}">
+                    {{#unless sc.isPrimary}}+ {{/unless}}{{sc.name}}
+                  </span>
+                {{/each}}
+                {{#each scene.combatSoundscapes as |sc|}}
+                  <span class="fam-scene-sc-pill is-combat" title="{{sc.modeTitle}}">
+                    <i class="fa-solid fa-swords"></i> {{#if sc.isLayer}}+ {{/if}}{{sc.name}}
+                  </span>
+                {{/each}}
+              </div>
+
+              <div class="fam-scene-row-controls">
+                <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Automation.EditSceneTrigger'}}"
+                        data-action="editSceneTrigger" data-scene-id="{{scene.id}}">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" class="fam-icon-btn fam-danger" title="Remove Trigger"
+                        data-action="removeSceneTrigger" data-scene-id="{{scene.id}}">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          {{/each}}
+        </div>
+      {{else}}
+        <p class="fam-hint fam-scenes-empty">{{localize "FAM.Automation.ScenesEmpty"}}</p>
+      {{/if}}
+    </fieldset>
+  </div>
+</section>

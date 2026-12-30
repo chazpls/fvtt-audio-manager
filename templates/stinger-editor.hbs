@@ -1,0 +1,151 @@
+<div class="fam-editor-root">
+  <div class="fam-stinger-meta-grid">
+    <div class="fam-field">
+      <label for="fam-st-name">{{localize "FAM.Editor.Name"}}</label>
+      <input id="fam-st-name" type="text" name="name" value="{{draft.name}}" required placeholder="e.g. Lightning Strike">
+    </div>
+
+    <div class="fam-field">
+      <label for="fam-st-cat">{{localize "FAM.Editor.Category"}}</label>
+      <select id="fam-st-cat" name="categoryId">
+        <option value="">{{localize "FAM.Categories.Uncategorized"}}</option>
+        {{#each categories as |cat|}}
+          <option value="{{cat.id}}" {{#if cat.selected}}selected{{/if}}>{{cat.name}}</option>
+        {{/each}}
+      </select>
+    </div>
+
+    <div class="fam-field">
+      <label for="fam-st-channel">{{localize "FAM.Stingers.Channel"}}</label>
+      <select id="fam-st-channel" name="channel">
+        <option value="interface" {{#if isInterface}}selected{{/if}}>{{localize "FAM.Stingers.ChannelInterface"}}</option>
+        <option value="environment" {{#if isEnvironment}}selected{{/if}}>{{localize "FAM.Stingers.ChannelEnvironment"}}</option>
+        <option value="music" {{#if isMusic}}selected{{/if}}>{{localize "FAM.Stingers.ChannelMusic"}}</option>
+      </select>
+    </div>
+
+    <div class="fam-field">
+      <label for="fam-st-tags">{{localize "FAM.Editor.Tags"}}</label>
+      <input id="fam-st-tags" type="text" name="tags" value="{{draft.tagsText}}" placeholder="storm, combo">
+    </div>
+
+    <div class="fam-field">
+      <label>{{localize "FAM.Categories.Icon"}}</label>
+      <div class="fam-icon-picker fam-icon-picker-down">
+        <button type="button" class="fam-icon-picker-trigger" data-action="toggleIconPicker">
+          <i class="{{draft.icon}}" style="color: {{draft.color}};"></i>
+          <span>{{selectedIconLabel}}</span>
+          <i class="fa-solid fa-chevron-down fam-caret"></i>
+        </button>
+        {{#if iconPickerOpen}}
+          <div class="fam-icon-picker-menu">
+            {{#each iconChoices as |ic|}}
+              <button type="button" class="fam-icon-choice {{#if ic.selected}}active{{/if}}"
+                      data-action="pickIcon" data-icon="{{ic.value}}" title="{{ic.label}}">
+                <i class="{{ic.value}}"></i>
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+    </div>
+
+    <div class="fam-field">
+      <label for="fam-st-color">{{localize "FAM.Categories.Color"}}</label>
+      <input id="fam-st-color" type="color" name="color" value="{{draft.color}}">
+    </div>
+  </div>
+
+  <div class="fam-editor-columns">
+    <!-- Left: Searchable Audio Library -->
+    <section class="fam-editor-col">
+      <header class="fam-col-header">
+        <h4><i class="fa-solid fa-book-open"></i> {{localize "FAM.Editor.LibraryHeader"}}</h4>
+        <input type="search" class="fam-lib-search" value="{{librarySearch}}"
+               placeholder="{{localize 'FAM.Editor.LibrarySearch'}}" autocomplete="off">
+      </header>
+
+      <div class="fam-col-scroll">
+        {{#each playlists as |pl|}}
+          <div class="fam-lib-playlist">
+            <div class="fam-lib-playlist-header">
+              <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
+            </div>
+            <ul class="fam-lib-sounds">
+              {{#each pl.sounds as |snd|}}
+                <li class="fam-lib-sound">
+                  <span class="fam-lib-sound-name">{{snd.name}}</span>
+                  <button type="button" class="fam-icon-btn" data-action="addTrack"
+                          data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                          title="{{localize 'FAM.Editor.AddSound'}}">
+                    <i class="fa-solid fa-plus"></i>
+                  </button>
+                </li>
+              {{/each}}
+            </ul>
+          </div>
+        {{/each}}
+      </div>
+    </section>
+
+    <!-- Right: Stinger Tracks & Start Delays -->
+    <section class="fam-editor-col">
+      <header class="fam-col-header">
+        <h4><i class="fa-solid fa-bolt"></i> {{localize "FAM.Stingers.CuesHeader"}} ({{tracks.length}})</h4>
+      </header>
+
+      <div class="fam-col-scroll">
+        {{#if tracks.length}}
+          <ul class="fam-selected-list">
+            {{#each tracks as |tr|}}
+              <li class="fam-selected-item" data-track-id="{{tr.id}}">
+                <div class="fam-selected-top">
+                  <span class="fam-selected-label" title="{{tr.playlistName}} — {{tr.label}}">
+                    <i class="fa-solid fa-music"></i> {{tr.label}}
+                    <small class="fam-cue-pl">({{tr.playlistName}})</small>
+                  </span>
+                  <button type="button" class="fam-icon-btn fam-danger" data-action="removeTrack" data-track-id="{{tr.id}}">
+                    <i class="fa-solid fa-xmark"></i>
+                  </button>
+                </div>
+
+                <div class="fam-selected-controls">
+                  <label class="fam-inline-delay" title="{{localize 'FAM.Stingers.DelayHint'}}">
+                    <i class="fa-regular fa-clock"></i>
+                    <span>{{localize "FAM.Stingers.Delay"}}</span>
+                    <input type="number" class="fam-stinger-delay" min="0" max="60" step="0.1"
+                           value="{{tr.delaySec}}" data-track-id="{{tr.id}}">
+                    <span>s</span>
+                  </label>
+
+                  <label class="fam-inline-vol">
+                    <span>{{localize "FAM.Editor.Volume"}}</span>
+                    <input type="range" class="fam-stinger-vol" min="0" max="1" step="0.01"
+                           value="{{tr.sliderValue}}" data-track-id="{{tr.id}}">
+                    <span class="fam-volume-pct">{{tr.volumePercent}}%</span>
+                  </label>
+                </div>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          <div class="fam-empty-state fam-empty-sm">
+            <p>{{localize "FAM.Stingers.CuesEmpty"}}</p>
+          </div>
+        {{/if}}
+      </div>
+    </section>
+  </div>
+
+  <footer class="fam-editor-footer fam-stinger-footer">
+    <button type="button" class="fam-btn fam-btn-secondary" data-action="preview">
+      <i class="fa-solid fa-play"></i> {{localize "FAM.Stingers.Preview"}}
+    </button>
+    <div class="fam-footer-right">
+      <button type="button" class="fam-btn fam-btn-secondary" data-action="cancel">{{localize "FAM.Editor.Cancel"}}</button>
+      <button type="button" class="fam-btn fam-btn-primary" data-action="save">
+        <i class="fa-solid fa-floppy-disk"></i> {{localize "FAM.Stingers.Save"}}
+      </button>
+    </div>
+  </footer>
+</div>

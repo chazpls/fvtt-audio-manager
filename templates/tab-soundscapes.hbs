@@ -1,0 +1,108 @@
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="soundscapes">
+  <div class="fam-toolbar">
+    <div class="fam-search-wrap">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="search" class="fam-search" name="soundscapeSearch" value="{{searchQuery}}"
+             placeholder="{{localize 'FAM.Soundscapes.SearchPlaceholder'}}" autocomplete="off">
+    </div>
+    <button type="button" class="fam-btn fam-btn-secondary" data-action="createCategory">
+      <i class="fa-solid fa-folder-plus"></i> {{localize "FAM.Categories.Add"}}
+    </button>
+    <button type="button" class="fam-btn fam-btn-primary" data-action="createSoundscape">
+      <i class="fa-solid fa-plus"></i> {{localize "FAM.Soundscapes.Add"}}
+    </button>
+  </div>
+
+  <div class="fam-category-bar">
+    <button type="button" class="fam-pill {{#unless selectedCategory}}active{{/unless}}"
+            data-action="selectCategory" data-category-id="">
+      <i class="fa-solid fa-layer-group"></i> {{localize "FAM.Categories.All"}}
+    </button>
+    {{#each categories as |cat|}}
+      <div class="fam-pill-group">
+        <button type="button" class="fam-pill {{#if cat.active}}active{{/if}}"
+                style="--fam-cat-color: {{cat.color}};"
+                data-action="selectCategory" data-category-id="{{cat.id}}">
+          <i class="{{cat.icon}}"></i> {{cat.name}}
+        </button>
+        <button type="button" class="fam-pill-delete" title="Delete Category"
+                data-action="deleteCategory" data-category-id="{{cat.id}}">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    {{/each}}
+  </div>
+
+  <div class="fam-scroll-area">
+    {{#if soundscapes.length}}
+      <div class="fam-card-grid">
+        {{#each soundscapes as |sc|}}
+          <article class="fam-card {{#if sc.isPrimary}}is-primary{{/if}} {{#if sc.isLayered}}is-layered{{/if}}"
+                   draggable="true" style="--fam-cat-color: {{sc.categoryColor}};" data-soundscape-id="{{sc.id}}">
+            <header class="fam-card-header">
+              <div class="fam-card-title-wrap">
+                <span class="fam-cat-dot" title="{{sc.categoryName}}">
+                  <i class="{{sc.categoryIcon}}"></i>
+                </span>
+                <h3 class="fam-card-title">{{sc.name}}</h3>
+              </div>
+              <div class="fam-card-menu">
+                <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Soundscapes.Edit'}}"
+                        data-action="editSoundscape" data-soundscape-id="{{sc.id}}">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" class="fam-icon-btn fam-danger" title="Delete"
+                        data-action="deleteSoundscape" data-soundscape-id="{{sc.id}}">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </header>
+
+            <div class="fam-card-meta">
+              <span class="fam-meta-count">
+                <i class="fa-solid fa-music"></i> {{sc.itemSummary}}
+              </span>
+              {{#if sc.hasMissing}}
+                <span class="fam-badge fam-badge-warn" title="{{localize 'FAM.Soundscapes.MissingRef'}}">
+                  <i class="fa-solid fa-triangle-exclamation"></i>
+                </span>
+              {{/if}}
+            </div>
+
+            {{#if sc.tags.length}}
+              <div class="fam-tag-row">
+                {{#each sc.tags as |tag|}}
+                  <span class="fam-tag">#{{tag}}</span>
+                {{/each}}
+              </div>
+            {{/if}}
+
+            <footer class="fam-card-actions">
+              {{#if sc.isPrimary}}
+                <button type="button" class="fam-btn fam-btn-active" data-action="stopSoundscape" data-soundscape-id="{{sc.id}}">
+                  <i class="fa-solid fa-stop"></i> {{localize "FAM.Soundscapes.Active"}}
+                </button>
+              {{else}}
+                <button type="button" class="fam-btn fam-btn-play" data-action="playSoundscape" data-soundscape-id="{{sc.id}}">
+                  <i class="fa-solid fa-play"></i> {{localize "FAM.Soundscapes.Play"}}
+                </button>
+              {{/if}}
+
+              <button type="button" class="fam-btn {{#if sc.isLayered}}fam-btn-layered{{else}}fam-btn-secondary{{/if}}"
+                      data-action="toggleLayer" data-soundscape-id="{{sc.id}}"
+                      title="{{localize 'FAM.Soundscapes.Layer'}}">
+                <i class="fa-solid {{#if sc.isLayered}}fa-layer-group{{else}}fa-plus{{/if}}"></i>
+                {{#if sc.isLayered}}{{localize "FAM.Soundscapes.Layered"}}{{else}}{{localize "FAM.Soundscapes.Layer"}}{{/if}}
+              </button>
+            </footer>
+          </article>
+        {{/each}}
+      </div>
+    {{else}}
+      <div class="fam-empty-state">
+        <i class="fa-solid fa-sliders"></i>
+        <p>{{#if hasAnySoundscapes}}{{localize "FAM.Soundscapes.NoMatches"}}{{else}}{{localize "FAM.Soundscapes.Empty"}}{{/if}}</p>
+      </div>
+    {{/if}}
+  </div>
+</section>
