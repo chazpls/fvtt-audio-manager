@@ -23,9 +23,18 @@ Managing layered audio in Foundry's default **Playlists** sidebar gets cluttered
 | **Automation** | Searchable scene and soundscape libraries (with a **Shown in Navigation only** filter), per-scene **Combat Start** rules (**Replace Primary**, **Replace All**, or **Layer**), and fallback to a default combat trigger. |
 | **Keyboard shortcuts** | **Ctrl+M** (**Soundscapes**) and **Ctrl+Alt+M** (**SFX / Stingers**), configurable in Foundry's **Configure Controls**. |
 
-## Quick start
+## Installation
 
 > **Requirements:** Foundry VTT v14 (GM permissions required to manage world audio).
+
+1. In Foundry VTT, open the **Add-on Modules** tab and click **Install Module**.
+2. Paste the following URL into the **Manifest URL** field at the bottom of the window:
+   ```text
+   https://github.com/chazpls/fvtt-audio-manager/releases/latest/download/module.json
+   ```
+3. Click **Install**, then enable **Foundry Audio Manager** in your world's **Manage Modules** settings.
+
+## Quick start
 
 1. **Open Audio Manager:** Use any of these options:
    - Click **Audio Manager** in the **Playlists** sidebar header.
