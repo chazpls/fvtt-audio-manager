@@ -3,7 +3,41 @@ import { AudioEngine } from "./engine.mjs";
 import { AudioManagerStore } from "./store.mjs";
 
 /**
- * Automates soundscape transitions on Scene activation and Combat start/end.
+ * Resolve an automation trigger ID (a Track Set ID, or a legacy Soundscape ID)
+ * into an array of `{ trackSetId, volume, categoryId, fadeMs }`.
+ */
+function resolveTriggerTarget(id) {
+  if (!id) return [];
+  const ts = AudioManagerStore.getTrackSet(id);
+  if (ts) {
+    return [{
+      trackSetId: ts.id,
+      volume: ts.defaultVolume ?? 0.7,
+      categoryId: ts.categoryId || "",
+      fadeMs: ts.fadeMs ?? DEFAULT_FADE_MS
+    }];
+  }
+  const sc = AudioManagerStore.getSoundscape(id);
+  if (sc) {
+    return (sc.items ?? [])
+      .filter(i => i.type === "trackset" && i.trackSetId)
+      .map(i => {
+        const inner = AudioManagerStore.getTrackSet(i.trackSetId);
+        if (!inner) return null;
+        return {
+          trackSetId: inner.id,
+          volume: i.volume ?? inner.defaultVolume ?? 0.7,
+          categoryId: inner.categoryId || "",
+          fadeMs: sc.fadeMs ?? inner.fadeMs ?? DEFAULT_FADE_MS
+        };
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
+/**
+ * Automates audio transitions on Scene activation and Combat start/end.
  * All handlers execute strictly on the single active GM client.
  */
 export class TriggerManager {
@@ -19,25 +53,35 @@ export class TriggerManager {
 
     const triggers = AudioManagerStore.getTriggers();
     const sceneConfig = triggers.scenes?.[scene.id];
-    const soundscapeIds = (sceneConfig?.activation ?? [])
-      .filter(id => id && AudioManagerStore.getSoundscape(id));
-    if (soundscapeIds.length === 0) return;
+    const resolved = [];
+    for (const id of sceneConfig?.activation ?? []) {
+      resolved.push(...resolveTriggerTarget(id));
+    }
+    if (resolved.length === 0) return;
 
-    const [primaryId, ...layerIds] = soundscapeIds;
+    const nextIds = [];
+    const nextVolumes = {};
+    for (const r of resolved) {
+      if (!nextIds.includes(r.trackSetId)) nextIds.push(r.trackSetId);
+      nextVolumes[r.trackSetId] = r.volume;
+    }
+
     const state = AudioManagerStore.getRuntimeState();
 
     // If a combat override is currently active, update the pre-combat snapshot
-    // so the new scene's soundscapes start automatically once combat ends.
+    // so the new scene's Track Sets start automatically once combat ends.
     if (state.preCombatSnapshot) {
-      state.preCombatSnapshot.primaryId = primaryId;
-      state.preCombatSnapshot.layerIds = layerIds;
+      state.preCombatSnapshot.activeTrackSetIds = nextIds;
+      state.preCombatSnapshot.activeTrackSetVolumes = nextVolumes;
+      state.preCombatSnapshot.activeSoundscapeId = null;
       await AudioManagerStore.setRuntimeState(state);
       return;
     }
 
-    const primary = AudioManagerStore.getSoundscape(primaryId);
-    await AudioEngine.applyState(primaryId, layerIds, {
-      fadeMs: primary?.fadeMs ?? DEFAULT_FADE_MS
+    await AudioEngine.applyMix(nextIds, {
+      volumes: nextVolumes,
+      fadeMs: resolved[0]?.fadeMs ?? DEFAULT_FADE_MS,
+      activeSoundscapeId: null
     });
   }
 
@@ -46,67 +90,79 @@ export class TriggerManager {
     if (!game.user.isGM) return;
 
     const triggers = AudioManagerStore.getTriggers();
+    if (!triggers.combat?.enabled) return;
+
     const sceneId = combat.scene?.id ?? game.scenes.active?.id;
     const sceneCombatItems = (sceneId ? triggers.scenes?.[sceneId]?.combat?.items : null) ?? [];
-    const validSceneItems = sceneCombatItems.filter(i => i?.id && AudioManagerStore.getSoundscape(i.id));
+    const validSceneItems = sceneCombatItems.filter(i => i?.id && resolveTriggerTarget(i.id).length > 0);
 
     /** @type {Array<{ id: string, mode: "replacePrimary"|"replaceAll"|"layer" }>} */
     let combatItems = [];
     const restoreOnEnd = triggers.combat?.restoreOnEnd ?? true;
 
     if (validSceneItems.length > 0) {
-      // Per-scene combat configuration takes priority
       combatItems = validSceneItems;
-    } else if (triggers.combat?.enabled && triggers.combat.soundscapeId && AudioManagerStore.getSoundscape(triggers.combat.soundscapeId)) {
-      // Fall back to default global combat trigger
-      combatItems = [{
-        id: triggers.combat.soundscapeId,
-        mode: triggers.combat.mode === "layer" ? "layer" : "replaceAll"
-      }];
     } else {
-      return;
+      const validGlobalItems = (triggers.combat.items ?? [])
+        .filter(i => i?.id && resolveTriggerTarget(i.id).length > 0);
+      if (validGlobalItems.length > 0) {
+        combatItems = validGlobalItems;
+      } else {
+        return;
+      }
     }
 
     const state = AudioManagerStore.getRuntimeState();
     const shouldSnapshot = Boolean(restoreOnEnd);
     const snapshot = shouldSnapshot
       ? (state.preCombatSnapshot ?? {
+          activeTrackSetIds: [...(state.activeTrackSetIds ?? [])],
+          activeTrackSetVolumes: foundry.utils.deepClone(state.activeTrackSetVolumes ?? {}),
+          activeSoundscapeId: state.activeSoundscapeId ?? null,
           primaryId: state.primaryId,
-          layerIds: [...state.layerIds]
+          layerIds: [...(state.layerIds ?? [])]
         })
       : null;
 
-    let nextPrimary = state.primaryId;
-    let nextLayers = [...state.layerIds];
+    let nextIds = [...(state.activeTrackSetIds ?? [])];
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
 
     if (combatItems.some(i => i.mode === "replaceAll")) {
-      nextPrimary = null;
-      nextLayers = [];
+      nextIds = [];
+      for (const k of Object.keys(nextVolumes)) delete nextVolumes[k];
     }
 
-    let primarySetByCombat = false;
+    let fadeMs = DEFAULT_FADE_MS;
     for (const item of combatItems) {
-      if (item.mode === "replaceAll" || item.mode === "replacePrimary") {
-        if (!primarySetByCombat) {
-          nextPrimary = item.id;
-          nextLayers = nextLayers.filter(id => id !== item.id);
-          primarySetByCombat = true;
-        } else if (item.id !== nextPrimary && !nextLayers.includes(item.id)) {
-          nextLayers.push(item.id);
+      const targets = resolveTriggerTarget(item.id);
+      if (targets.length === 0) continue;
+      fadeMs = targets[0].fadeMs ?? fadeMs;
+
+      if (item.mode === "replacePrimary") {
+        // Replace active Track Sets in the same category, keeping other audio lanes running
+        const replaceCats = new Set(targets.map(t => t.categoryId).filter(Boolean));
+        if (replaceCats.size > 0) {
+          nextIds = nextIds.filter(existingId => {
+            const existing = AudioManagerStore.getTrackSet(existingId);
+            if (existing && replaceCats.has(existing.categoryId)) {
+              delete nextVolumes[existingId];
+              return false;
+            }
+            return true;
+          });
         }
-      } else {
-        // "layer"
-        if (item.id !== nextPrimary && !nextLayers.includes(item.id)) {
-          nextLayers.push(item.id);
-        }
+      }
+
+      for (const t of targets) {
+        if (!nextIds.includes(t.trackSetId)) nextIds.push(t.trackSetId);
+        nextVolumes[t.trackSetId] = t.volume;
       }
     }
 
-    const firstCombatSc = AudioManagerStore.getSoundscape(combatItems[0].id);
-    const fadeMs = firstCombatSc?.fadeMs ?? DEFAULT_FADE_MS;
-
-    await AudioEngine.applyState(nextPrimary, nextLayers, {
+    await AudioEngine.applyMix(nextIds, {
+      volumes: nextVolumes,
       fadeMs,
+      activeSoundscapeId: null,
       preCombatSnapshot: snapshot
     });
   }
@@ -114,7 +170,6 @@ export class TriggerManager {
   static async #onDeleteCombat(combat) {
     if (!game.user.isActiveGM) return;
 
-    // Wait until no other started combat remains active
     const remainingStartedCombat = game.combats.some(c => c.id !== combat.id && c.started);
     if (remainingStartedCombat) return;
 
@@ -124,8 +179,19 @@ export class TriggerManager {
 
     const triggers = AudioManagerStore.getTriggers();
     if (!triggers.combat?.restoreOnEnd) {
-      // Always clear any leftover snapshot so future Scene triggers aren't blocked
       await AudioManagerStore.setRuntimeState({ ...state, preCombatSnapshot: null });
+      return;
+    }
+
+    if (Array.isArray(snapshot.activeTrackSetIds)) {
+      await AudioEngine.applyMix(snapshot.activeTrackSetIds, {
+        volumes: snapshot.activeTrackSetVolumes ?? {},
+        fadeMs: DEFAULT_FADE_MS,
+        activeSoundscapeId: snapshot.activeSoundscapeId ?? null,
+        primaryId: snapshot.primaryId ?? null,
+        layerIds: snapshot.layerIds ?? [],
+        preCombatSnapshot: null
+      });
       return;
     }
 

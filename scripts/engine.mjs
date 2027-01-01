@@ -9,8 +9,11 @@ import { volumeToPercent, volumeToSlider } from "./utils.mjs";
 export class AudioEngine {
   /** Client-local memory of pre-mute volumes keyed by `${playlistId}:${soundId}` */
   static #preMuteVolumes = new Map();
-  /** @type {Map<string, { id: string, stingerName: string, soundName: string, playlistName: string, volume: number, preMuteVolume: number, channel: string, broadcast: boolean, pending: boolean, delaySec: number, timerId: number|null, sound: Sound|null }>} */
+  /** @type {Map<string, { id: string, stingerId: string|null, stingerName: string, soundName: string, playlistName: string, volume: number, preMuteVolume: number, channel: string, broadcast: boolean, pending: boolean, delaySec: number, timerId: number|null, sound: Sound|null }>} */
   static #activeStingers = new Map();
+  /** @type {{ primaryId: string|null, layerIds: string[], preCombatSnapshot: object|null }|null} */
+  static #lastStoppedMix = null;
+  static #reconciling = false;
   /** @type {Map<string, Sound>} Remote client stinger sounds keyed by entryId */
   static #remoteStingerSounds = new Map();
   /** @type {Set<string>} Remote entryIds cancelled while still loading */
@@ -20,8 +23,14 @@ export class AudioEngine {
   static #interceptorRegistered = false;
   static #socketRegistered = false;
 
+  /** Local-only single-track audition state for Audio Library browsers */
+  static #libraryPreviewKey = null;
+  static #libraryPreviewSound = null;
+  static #libraryPreviewToken = 0;
+
   /** Local-only soundscape preview state (never broadcast to players) */
   static #previewActive = false;
+  static #previewOwnerId = null;
   static #previewToken = 0;
   /** @type {Map<string, Sound[]>} keyed by soundscape item.id */
   static #previewSounds = new Map();
@@ -133,32 +142,27 @@ export class AudioEngine {
    */
   static #resolveTrackSet(item) {
     if (item.trackSetId) return AudioManagerStore.getTrackSet(item.trackSetId);
+    if (item.pendingTrackSet) return item.pendingTrackSet;
     return item.tracks ? item : null;
   }
 
   /**
-   * Find the active Track Set item currently managing a given (playlistId, soundId).
+   * Find the active Track Set currently managing a given (playlistId, soundId).
    * @param {string} playlistId
    * @param {string} soundId
-   * @returns {{ item: object, trackSet: object, stateKey: string, soundscape: object, stateEntry: object }|null}
+   * @returns {{ trackSet: object, stateKey: string, stateEntry: object }|null}
    */
   static findActiveTrackSetForSound(playlistId, soundId) {
     const state = AudioManagerStore.getRuntimeState();
     const trackSetState = state.trackSetState ?? {};
-    const activeIds = [state.primaryId, ...(state.layerIds ?? [])].filter(Boolean);
+    const activeIds = state.activeTrackSetIds ?? [];
 
-    for (const scId of activeIds) {
-      const sc = AudioManagerStore.getSoundscape(scId);
-      if (!sc) continue;
-      for (const item of sc.items ?? []) {
-        if (item.type !== "trackset") continue;
-        const trackSet = this.#resolveTrackSet(item);
-        if (!trackSet) continue;
-        const stateKey = item.trackSetId || item.id;
-        const entry = trackSetState[stateKey];
-        if (entry && entry.playlistId === playlistId && entry.soundId === soundId) {
-          return { item, trackSet, stateKey, soundscape: sc, stateEntry: entry };
-        }
+    for (const tsId of activeIds) {
+      const trackSet = AudioManagerStore.getTrackSet(tsId);
+      if (!trackSet) continue;
+      const entry = trackSetState[tsId];
+      if (entry && entry.playlistId === playlistId && entry.soundId === soundId) {
+        return { trackSet, stateKey: tsId, stateEntry: entry };
       }
     }
     return null;
@@ -174,7 +178,7 @@ export class AudioEngine {
     const match = this.findActiveTrackSetForSound(playlistId, soundId);
     if (!match) return;
 
-    const { trackSet, stateKey, soundscape } = match;
+    const { trackSet, stateKey } = match;
     const validTracks = (trackSet.tracks ?? []).filter(t => game.playlists.get(t.playlistId)?.sounds.get(t.soundId));
     if (validTracks.length === 0) return;
 
@@ -195,6 +199,11 @@ export class AudioEngine {
 
     const nextTrack = validTracks[nextIdx];
     const state = AudioManagerStore.getRuntimeState();
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
+    const endingSound = game.playlists.get(playlistId)?.sounds.get(soundId);
+    if (endingSound && typeof endingSound.volume === "number") {
+      nextVolumes[stateKey] = Math.clamp(Number(endingSound.volume), 0, 1);
+    }
     const nextTrackSetState = {
       ...(state.trackSetState ?? {}),
       [stateKey]: {
@@ -204,15 +213,143 @@ export class AudioEngine {
       }
     };
 
-    await this.applyState(state.primaryId, state.layerIds, {
-      fadeMs: soundscape.fadeMs ?? DEFAULT_FADE_MS,
+    await this.applyMix(state.activeTrackSetIds ?? [], {
+      volumes: nextVolumes,
+      fadeMs: trackSet.fadeMs ?? DEFAULT_FADE_MS,
+      activeSoundscapeId: state.activeSoundscapeId ?? null,
+      primaryId: state.primaryId ?? null,
+      layerIds: state.layerIds ?? [],
       preCombatSnapshot: state.preCombatSnapshot,
       trackSetStateOverride: nextTrackSetState
     });
   }
 
   /* -------------------------------------------- */
-  /*  Soundscape Transitions                      */
+  /*  Track Set Transitions (Live Mixing Board)   */
+  /* -------------------------------------------- */
+
+  /**
+   * Play or layer an individual Track Set directly from the Mixing Board.
+   * - Default: replaces any currently playing Track Set in the same category, keeping other categories running.
+   * - `keepCategory: true`: toggles this Track Set independently (allows stacking in the same category).
+   * - `replaceAll: true`: replaces the entire active mix with just this Track Set.
+   */
+  static async playTrackSet(trackSetId, { replaceAll = false, keepCategory = false } = {}) {
+    if (!game.user.isGM) {
+      ui.notifications.warn(game.i18n.localize("FAM.Notifications.GMOnly"));
+      return;
+    }
+
+    const ts = AudioManagerStore.getTrackSet(trackSetId);
+    if (!ts) return;
+
+    const state = AudioManagerStore.getRuntimeState();
+    const currentIds = [...(state.activeTrackSetIds ?? [])];
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
+
+    if (replaceAll) {
+      await this.applyMix([trackSetId], {
+        volumes: { [trackSetId]: ts.defaultVolume ?? 0.7 },
+        fadeMs: ts.fadeMs ?? DEFAULT_FADE_MS,
+        activeSoundscapeId: null,
+        preCombatSnapshot: null,
+        stopUnmanaged: true
+      });
+      return;
+    }
+
+    if (keepCategory) {
+      if (currentIds.includes(trackSetId)) {
+        const nextIds = currentIds.filter(id => id !== trackSetId);
+        delete nextVolumes[trackSetId];
+        await this.applyMix(nextIds, {
+          volumes: nextVolumes,
+          fadeMs: ts.fadeMs ?? DEFAULT_FADE_MS,
+          activeSoundscapeId: nextIds.length > 0 ? (state.activeSoundscapeId ?? null) : null,
+          preCombatSnapshot: state.preCombatSnapshot
+        });
+      } else {
+        nextVolumes[trackSetId] = nextVolumes[trackSetId] ?? ts.defaultVolume ?? 0.7;
+        await this.applyMix([...currentIds, trackSetId], {
+          volumes: nextVolumes,
+          fadeMs: ts.fadeMs ?? DEFAULT_FADE_MS,
+          activeSoundscapeId: state.activeSoundscapeId ?? null,
+          preCombatSnapshot: state.preCombatSnapshot
+        });
+      }
+      return;
+    }
+
+    // Default Play: replace other active Track Sets in the same category, keep other categories running
+    const nextIds = currentIds.filter(id => {
+      if (id === trackSetId) return false;
+      if (!ts.categoryId) return true;
+      const other = AudioManagerStore.getTrackSet(id);
+      if (other && other.categoryId === ts.categoryId) {
+        delete nextVolumes[id];
+        return false;
+      }
+      return true;
+    });
+    nextIds.push(trackSetId);
+    nextVolumes[trackSetId] = nextVolumes[trackSetId] ?? ts.defaultVolume ?? 0.7;
+
+    await this.applyMix(nextIds, {
+      volumes: nextVolumes,
+      fadeMs: ts.fadeMs ?? DEFAULT_FADE_MS,
+      activeSoundscapeId: state.activeSoundscapeId ?? null,
+      preCombatSnapshot: state.preCombatSnapshot
+    });
+  }
+
+  static async stopTrackSet(trackSetId) {
+    if (!game.user.isGM) return;
+    const state = AudioManagerStore.getRuntimeState();
+    const ts = AudioManagerStore.getTrackSet(trackSetId);
+    const nextIds = (state.activeTrackSetIds ?? []).filter(id => id !== trackSetId);
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
+    delete nextVolumes[trackSetId];
+    await this.applyMix(nextIds, {
+      volumes: nextVolumes,
+      fadeMs: ts?.fadeMs ?? DEFAULT_FADE_MS,
+      activeSoundscapeId: nextIds.length > 0 ? (state.activeSoundscapeId ?? null) : null,
+      preCombatSnapshot: nextIds.length > 0 ? state.preCombatSnapshot : null
+    });
+  }
+
+  /**
+   * Snapshot the currently playing Track Sets and their actual live Foundry volumes
+   * so the GM can save the current live mix as a Soundscape preset in one click.
+   * @returns {Array<{ id: string, type: "trackset", trackSetId: string, volume: number }>}
+   */
+  static getCurrentMixItems() {
+    const state = AudioManagerStore.getRuntimeState();
+    const activeIds = state.activeTrackSetIds ?? [];
+    const tsState = state.trackSetState ?? {};
+    const volOverrides = state.activeTrackSetVolumes ?? {};
+    const items = [];
+
+    for (const tsId of activeIds) {
+      const ts = AudioManagerStore.getTrackSet(tsId);
+      if (!ts) continue;
+      let vol = volOverrides[tsId] ?? ts.defaultVolume ?? 0.7;
+      const playingEntry = tsState[tsId];
+      if (playingEntry) {
+        const snd = game.playlists.get(playingEntry.playlistId)?.sounds.get(playingEntry.soundId);
+        if (snd && typeof snd.volume === "number") vol = snd.volume;
+      }
+      items.push({
+        id: `it_${foundry.utils.randomID(8)}`,
+        type: "trackset",
+        trackSetId: tsId,
+        volume: Math.clamp(Number(vol), 0, 1)
+      });
+    }
+    return items;
+  }
+
+  /* -------------------------------------------- */
+  /*  Soundscape Preset Transitions               */
   /* -------------------------------------------- */
 
   static async playSoundscape(soundscapeId, { keepLayers = false, preserveSnapshot = false } = {}) {
@@ -225,10 +362,22 @@ export class AudioEngine {
     if (!soundscape) return;
 
     const state = AudioManagerStore.getRuntimeState();
-    const nextLayerIds = keepLayers ? state.layerIds.filter(id => id !== soundscapeId) : [];
+    const scItems = (soundscape.items ?? []).filter(i => i.type === "trackset" && i.trackSetId);
+    const scTrackSetIds = scItems.map(i => i.trackSetId);
+    const nextIds = keepLayers
+      ? [...(state.activeTrackSetIds ?? []).filter(id => !scTrackSetIds.includes(id)), ...scTrackSetIds]
+      : scTrackSetIds;
+    const nextVolumes = keepLayers ? { ...(state.activeTrackSetVolumes ?? {}) } : {};
+    for (const item of scItems) {
+      nextVolumes[item.trackSetId] = Math.clamp(Number(item.volume ?? 0.7), 0, 1);
+    }
 
-    await this.applyState(soundscapeId, nextLayerIds, {
+    await this.applyMix(nextIds, {
+      volumes: nextVolumes,
       fadeMs: soundscape.fadeMs ?? DEFAULT_FADE_MS,
+      activeSoundscapeId: keepLayers ? state.activeSoundscapeId : soundscapeId,
+      primaryId: keepLayers ? (state.primaryId ?? soundscapeId) : soundscapeId,
+      layerIds: keepLayers ? [...new Set([...(state.layerIds ?? []), soundscapeId])] : [],
       preCombatSnapshot: preserveSnapshot ? state.preCombatSnapshot : null
     });
   }
@@ -243,55 +392,58 @@ export class AudioEngine {
     if (!soundscape) return;
 
     const state = AudioManagerStore.getRuntimeState();
+    const scItems = (soundscape.items ?? []).filter(i => i.type === "trackset" && i.trackSetId);
+    const scIds = scItems.map(i => i.trackSetId);
+    const activeSet = new Set(state.activeTrackSetIds ?? []);
+    const allActive = scIds.length > 0 && scIds.every(id => activeSet.has(id));
 
-    if (state.primaryId === soundscapeId) {
-      await this.applyState(null, state.layerIds, {
-        fadeMs: soundscape.fadeMs ?? DEFAULT_FADE_MS,
-        preCombatSnapshot: state.preCombatSnapshot
-      });
-      return;
+    if (allActive) {
+      await this.stopSoundscape(soundscapeId);
+    } else {
+      await this.playSoundscape(soundscapeId, { keepLayers: true, preserveSnapshot: true });
     }
-
-    const isLayered = state.layerIds.includes(soundscapeId);
-    const nextLayerIds = isLayered
-      ? state.layerIds.filter(id => id !== soundscapeId)
-      : [...state.layerIds, soundscapeId];
-
-    await this.applyState(state.primaryId, nextLayerIds, {
-      fadeMs: soundscape.fadeMs ?? DEFAULT_FADE_MS,
-      preCombatSnapshot: state.preCombatSnapshot
-    });
   }
 
   static async addLayer(soundscapeId, { preserveSnapshot = true } = {}) {
-    if (!game.user.isGM) return;
-    const soundscape = AudioManagerStore.getSoundscape(soundscapeId);
-    if (!soundscape) return;
-
-    const state = AudioManagerStore.getRuntimeState();
-    if (state.primaryId === soundscapeId || state.layerIds.includes(soundscapeId)) return;
-
-    await this.applyState(state.primaryId, [...state.layerIds, soundscapeId], {
-      fadeMs: soundscape.fadeMs ?? DEFAULT_FADE_MS,
-      preCombatSnapshot: preserveSnapshot ? state.preCombatSnapshot : null
-    });
+    await this.playSoundscape(soundscapeId, { keepLayers: true, preserveSnapshot });
   }
 
   static async stopSoundscape(soundscapeId) {
     if (!game.user.isGM) return;
     const state = AudioManagerStore.getRuntimeState();
     const soundscape = AudioManagerStore.getSoundscape(soundscapeId);
-    const nextPrimary = state.primaryId === soundscapeId ? null : state.primaryId;
-    const nextLayers = state.layerIds.filter(id => id !== soundscapeId);
-    await this.applyState(nextPrimary, nextLayers, {
+    const scIds = new Set(
+      (soundscape?.items ?? []).filter(i => i.type === "trackset" && i.trackSetId).map(i => i.trackSetId)
+    );
+    const nextIds = (state.activeTrackSetIds ?? []).filter(id => !scIds.has(id));
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
+    for (const id of scIds) delete nextVolumes[id];
+    await this.applyMix(nextIds, {
+      volumes: nextVolumes,
       fadeMs: soundscape?.fadeMs ?? DEFAULT_FADE_MS,
-      preCombatSnapshot: state.preCombatSnapshot
+      activeSoundscapeId: state.activeSoundscapeId === soundscapeId ? null : state.activeSoundscapeId,
+      primaryId: state.primaryId === soundscapeId ? null : state.primaryId,
+      layerIds: (state.layerIds ?? []).filter(id => id !== soundscapeId),
+      preCombatSnapshot: nextIds.length > 0 ? state.preCombatSnapshot : null
     });
   }
 
   static async stopAll({ fadeMs = 1000 } = {}) {
     if (!game.user.isGM) return;
     const safeFade = Math.max(0, Math.round(Number(fadeMs) || 0));
+    const currentState = AudioManagerStore.getRuntimeState();
+    if ((currentState.activeTrackSetIds?.length ?? 0) > 0) {
+      this.#lastStoppedMix = {
+        activeTrackSetIds: [...(currentState.activeTrackSetIds ?? [])],
+        activeTrackSetVolumes: foundry.utils.deepClone(currentState.activeTrackSetVolumes ?? {}),
+        activeSoundscapeId: currentState.activeSoundscapeId ?? null,
+        primaryId: currentState.primaryId ?? null,
+        layerIds: [...(currentState.layerIds ?? [])],
+        preCombatSnapshot: currentState.preCombatSnapshot
+          ? foundry.utils.deepClone(currentState.preCombatSnapshot)
+          : null
+      };
+    }
     const hadBroadcastStingers = Array.from(this.#activeStingers.values()).some(e => e.broadcast && !e.pending);
     for (const entry of this.#activeStingers.values()) {
       if (entry.timerId) clearTimeout(entry.timerId);
@@ -302,185 +454,245 @@ export class AudioEngine {
     if (hadBroadcastStingers) {
       this.#emitSocket(SOCKET_EVENTS.STINGER_STOP_ALL, { fadeMs: safeFade });
     }
-    await this.applyState(null, [], { fadeMs: safeFade, preCombatSnapshot: null });
+    await this.applyMix([], { fadeMs: safeFade, activeSoundscapeId: null, primaryId: null, layerIds: [], preCombatSnapshot: null });
     Hooks.callAll(HOOKS.STATE_CHANGED);
+  }
+
+  /**
+   * Whether a stopped mix snapshot is available to restore after Fade Out All.
+   * @returns {boolean}
+   */
+  static hasLastStoppedMix() {
+    if (!this.#lastStoppedMix) return false;
+    return (this.#lastStoppedMix.activeTrackSetIds ?? []).some(id => Boolean(AudioManagerStore.getTrackSet(id)));
+  }
+
+  /**
+   * Restore the Track Set mix that was active immediately before Fade Out All.
+   */
+  static async resumeLastMix() {
+    if (!game.user.isGM || !this.#lastStoppedMix) return;
+    const snapshot = this.#lastStoppedMix;
+    const validIds = (snapshot.activeTrackSetIds ?? []).filter(id => Boolean(AudioManagerStore.getTrackSet(id)));
+    this.#lastStoppedMix = null;
+    if (validIds.length === 0) {
+      Hooks.callAll(HOOKS.STATE_CHANGED);
+      return;
+    }
+    await this.applyMix(validIds, {
+      volumes: snapshot.activeTrackSetVolumes ?? {},
+      fadeMs: DEFAULT_FADE_MS,
+      activeSoundscapeId: snapshot.activeSoundscapeId ?? null,
+      primaryId: snapshot.primaryId ?? null,
+      layerIds: snapshot.layerIds ?? [],
+      preCombatSnapshot: snapshot.preCombatSnapshot
+    });
+  }
+
+  static #trackSetHasPlayingTrack(trackSet) {
+    if (!trackSet) return false;
+    return (trackSet.tracks ?? []).some(tr =>
+      Boolean(game.playlists.get(tr.playlistId)?.sounds.get(tr.soundId)?.playing)
+    );
+  }
+
+  /**
+   * Reconcile stored runtimeState against Foundry's actual playing tracks so
+   * stopping tracks in the Live Mixer or Playlists sidebar clears stale active cards.
+   */
+  static async reconcileRuntimeState() {
+    if (!game.user.isGM || this.#reconciling) return false;
+    const state = AudioManagerStore.getRuntimeState();
+    const currentIds = state.activeTrackSetIds ?? [];
+    if (currentIds.length === 0) return false;
+
+    const nextIds = currentIds.filter(id => this.#trackSetHasPlayingTrack(AudioManagerStore.getTrackSet(id)));
+    if (nextIds.length === currentIds.length) return false;
+
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}) };
+    for (const id of currentIds) {
+      if (!nextIds.includes(id)) delete nextVolumes[id];
+    }
+
+    this.#reconciling = true;
+    try {
+      await AudioManagerStore.setRuntimeState({
+        activeTrackSetIds: nextIds,
+        activeTrackSetVolumes: nextVolumes,
+        activeSoundscapeId: nextIds.length > 0 ? state.activeSoundscapeId : null,
+        primaryId: nextIds.length > 0 ? state.primaryId : null,
+        layerIds: nextIds.length > 0 ? (state.layerIds ?? []) : [],
+        preCombatSnapshot: nextIds.length > 0 ? state.preCombatSnapshot : null,
+        trackSetState: nextIds.length > 0 ? state.trackSetState : {}
+      });
+      Hooks.callAll(HOOKS.STATE_CHANGED);
+      return true;
+    } finally {
+      this.#reconciling = false;
+    }
   }
 
   /* -------------------------------------------- */
   /*  Core Diff & Sync                            */
   /* -------------------------------------------- */
 
+  /**
+   * Backwards-compatible wrapper used by TriggerManager (Scene & Combat automation).
+   */
   static async applyState(
     primaryId,
     layerIds = [],
     { fadeMs = DEFAULT_FADE_MS, preCombatSnapshot = null, trackSetStateOverride = null } = {}
   ) {
+    const activeScIds = [primaryId, ...layerIds].filter(Boolean);
+    const tsIds = [];
+    const volumes = {};
+    for (const scId of activeScIds) {
+      const sc = AudioManagerStore.getSoundscape(scId);
+      if (!sc) continue;
+      for (const item of sc.items ?? []) {
+        if (item.type === "trackset" && item.trackSetId) {
+          if (!tsIds.includes(item.trackSetId)) tsIds.push(item.trackSetId);
+          volumes[item.trackSetId] = Math.clamp(Number(item.volume ?? 0.7), 0, 1);
+        }
+      }
+    }
+    await this.applyMix(tsIds, {
+      volumes,
+      fadeMs,
+      activeSoundscapeId: primaryId ?? null,
+      primaryId: primaryId ?? null,
+      layerIds: layerIds.filter(id => id && id !== primaryId),
+      preCombatSnapshot,
+      trackSetStateOverride
+    });
+  }
+
+  static async applyMix(
+    trackSetIds = [],
+    {
+      volumes = {},
+      fadeMs = DEFAULT_FADE_MS,
+      activeSoundscapeId = null,
+      primaryId = null,
+      layerIds = [],
+      preCombatSnapshot = null,
+      trackSetStateOverride = null,
+      stopUnmanaged = false
+    } = {}
+  ) {
     const defaultFade = Math.max(0, Math.round(Number(fadeMs ?? DEFAULT_FADE_MS) || 0));
     const nextTrackSetState = {};
+    const uniqueIds = [...new Set(trackSetIds.filter(Boolean))];
+    if (uniqueIds.length > 0) {
+      this.#lastStoppedMix = null;
+    }
 
-    const activeIds = [primaryId, ...layerIds].filter(Boolean);
-    const soundscapes = activeIds
-      .map(id => AudioManagerStore.getSoundscape(id))
-      .filter(Boolean);
-
-    /** @type {Map<string, { volume: number, fadeMs: number }>} */
-    const desiredPlaylists = new Map();
     /** @type {Map<string, Map<string, { volume: number, repeat: boolean, fadeMs: number }>>} */
     const desiredSounds = new Map();
-
     const addDesiredSound = (playlistId, soundId, spec) => {
       if (!desiredSounds.has(playlistId)) desiredSounds.set(playlistId, new Map());
       desiredSounds.get(playlistId).set(soundId, spec);
     };
 
-    for (const sc of soundscapes) {
-      const scFade = Math.max(0, Math.round(Number(sc.fadeMs ?? defaultFade) || 0));
-      for (const item of sc.items ?? []) {
-        if (item.type === "playlist") {
-          const playlist = game.playlists.get(item.playlistId);
-          if (!playlist) continue;
-          desiredPlaylists.set(playlist.id, {
-            volume: Math.clamp(Number(item.volume ?? 0.8), 0, 1),
-            fadeMs: scFade
-          });
-        } else if (item.type === "sound") {
-          const playlist = game.playlists.get(item.playlistId);
-          if (!playlist?.sounds.get(item.soundId)) continue;
-          addDesiredSound(playlist.id, item.soundId, {
-            volume: Math.clamp(Number(item.volume ?? 0.8), 0, 1),
-            repeat: Boolean(item.repeat ?? true),
-            fadeMs: scFade
-          });
-        } else if (item.type === "trackset") {
-          const trackSet = this.#resolveTrackSet(item);
-          if (!trackSet) continue;
-          const stateKey = item.trackSetId || item.id;
-          const validTracks = (trackSet.tracks ?? []).filter(t => game.playlists.get(t.playlistId)?.sounds.get(t.soundId));
-          if (validTracks.length === 0) continue;
+    const resolvedVolumes = {};
+    const activatedIds = [];
+    const missingNames = [];
+    for (const tsId of uniqueIds) {
+      const trackSet = AudioManagerStore.getTrackSet(tsId);
+      if (!trackSet) continue;
+      const validTracks = (trackSet.tracks ?? []).filter(t => game.playlists.get(t.playlistId)?.sounds.get(t.soundId));
+      if (validTracks.length === 0) {
+        missingNames.push(trackSet.name);
+        continue;
+      }
+      activatedIds.push(tsId);
 
-          // 1. Respect explicit trackSetStateOverride (e.g. from advanceTrackSetForSound)
-          let chosen = null;
-          let chosenIdx = 0;
+      let chosen = null;
+      let chosenIdx = 0;
 
-          if (trackSetStateOverride?.[stateKey]) {
-            const ov = trackSetStateOverride[stateKey];
-            const idx = validTracks.findIndex(t => t.playlistId === ov.playlistId && t.soundId === ov.soundId);
-            if (idx >= 0) {
-              chosen = validTracks[idx];
-              chosenIdx = idx;
-            }
-          }
-
-          // 2. Smart continuity: if a track from this Track Set is already playing, keep it going!
-          if (!chosen) {
-            const playingIdx = validTracks.findIndex(
-              t => game.playlists.get(t.playlistId)?.sounds.get(t.soundId)?.playing
-            );
-            if (playingIdx >= 0) {
-              chosen = validTracks[playingIdx];
-              chosenIdx = playingIdx;
-            }
-          }
-
-          // 3. Otherwise pick initial track according to shuffle/sequential mode
-          if (!chosen) {
-            if (trackSet.mode === "shuffle") {
-              chosenIdx = Math.floor(Math.random() * validTracks.length);
-            } else {
-              chosenIdx = 0;
-            }
-            chosen = validTracks[chosenIdx];
-          }
-
-          nextTrackSetState[stateKey] = {
-            playlistId: chosen.playlistId,
-            soundId: chosen.soundId,
-            index: chosenIdx
-          };
-
-          addDesiredSound(chosen.playlistId, chosen.soundId, {
-            volume: Math.clamp(Number(item.volume ?? 0.7), 0, 1),
-            // Loop natively if there's only 1 track; otherwise let _onSoundEnd advance the Track Set
-            repeat: validTracks.length === 1,
-            fadeMs: scFade
-          });
+      if (trackSetStateOverride?.[tsId]) {
+        const ov = trackSetStateOverride[tsId];
+        const idx = validTracks.findIndex(t => t.playlistId === ov.playlistId && t.soundId === ov.soundId);
+        if (idx >= 0) {
+          chosen = validTracks[idx];
+          chosenIdx = idx;
         }
       }
+
+      // Smart continuity: keep already-playing track from this Track Set going
+      if (!chosen) {
+        const playingIdx = validTracks.findIndex(
+          t => game.playlists.get(t.playlistId)?.sounds.get(t.soundId)?.playing
+        );
+        if (playingIdx >= 0) {
+          chosen = validTracks[playingIdx];
+          chosenIdx = playingIdx;
+        }
+      }
+
+      if (!chosen) {
+        chosenIdx = trackSet.mode === "shuffle"
+          ? Math.floor(Math.random() * validTracks.length)
+          : 0;
+        chosen = validTracks[chosenIdx];
+      }
+
+      nextTrackSetState[tsId] = {
+        playlistId: chosen.playlistId,
+        soundId: chosen.soundId,
+        index: chosenIdx
+      };
+
+      const vol = Math.clamp(Number(volumes[tsId] ?? trackSet.defaultVolume ?? 0.7), 0, 1);
+      resolvedVolumes[tsId] = vol;
+      const tsFade = Math.max(0, Math.round(Number(trackSet.fadeMs ?? defaultFade) || 0));
+
+      addDesiredSound(chosen.playlistId, chosen.soundId, {
+        volume: vol,
+        repeat: validTracks.length === 1,
+        fadeMs: tsFade
+      });
+    }
+
+    const prevState = AudioManagerStore.getRuntimeState();
+    const prevManagedByPlaylist = new Map();
+    for (const entry of Object.values(prevState.trackSetState ?? {})) {
+      if (!entry?.playlistId || !entry?.soundId) continue;
+      if (!prevManagedByPlaylist.has(entry.playlistId)) prevManagedByPlaylist.set(entry.playlistId, new Set());
+      prevManagedByPlaylist.get(entry.playlistId).add(entry.soundId);
     }
 
     const playlistIdsToProcess = new Set([
-      ...desiredPlaylists.keys(),
       ...desiredSounds.keys(),
-      ...game.playlists.filter(p => p.playing).map(p => p.id)
+      ...(stopUnmanaged
+        ? game.playlists.filter(p => p.playing).map(p => p.id)
+        : prevManagedByPlaylist.keys())
     ]);
 
     const updatePromises = [];
-
     for (const playlistId of playlistIdsToProcess) {
       const playlist = game.playlists.get(playlistId);
       if (!playlist || playlist.sounds.size === 0) continue;
 
-      const wholeSpec = desiredPlaylists.get(playlistId);
       const soundSpecs = desiredSounds.get(playlistId);
+      const managedIds = prevManagedByPlaylist.get(playlistId);
 
-      // Case A: Fade out & stop
-      if (!wholeSpec && (!soundSpecs || soundSpecs.size === 0)) {
+      if (!soundSpecs || soundSpecs.size === 0) {
         if (playlist.playing) {
-          const sounds = playlist.sounds
-            .filter(s => s.playing)
-            .map(s => ({ _id: s.id, playing: false, pausedTime: null, fade: defaultFade }));
-          updatePromises.push(playlist.update({ playing: false, sounds }));
+          const playingSounds = playlist.sounds.filter(s => s.playing);
+          const toStop = stopUnmanaged
+            ? playingSounds
+            : playingSounds.filter(s => managedIds?.has(s.id));
+          if (toStop.length > 0) {
+            const sounds = toStop.map(s => ({ _id: s.id, playing: false, pausedTime: null, fade: defaultFade }));
+            const keepPlaying = toStop.length < playingSounds.length;
+            updatePromises.push(playlist.update({ playing: keepPlaying, sounds }));
+          }
         }
         continue;
       }
 
-      // Case B: Whole playlist desired
-      if (wholeSpec) {
-        const targetPlayingIds = new Set();
-        const alreadyPlaying = playlist.sounds.filter(s => s.playing);
-        if (alreadyPlaying.length > 0) {
-          for (const s of alreadyPlaying) targetPlayingIds.add(s.id);
-        } else {
-          const modes = CONST.PLAYLIST_MODES;
-          if (playlist.mode === modes.SIMULTANEOUS) {
-            for (const s of playlist.sounds) targetPlayingIds.add(s.id);
-          } else {
-            const paused = playlist.sounds.find(s => s.pausedTime);
-            const firstId = paused?.id ?? playlist.playbackOrder[0] ?? playlist.sounds.contents[0]?.id;
-            if (firstId) targetPlayingIds.add(firstId);
-          }
-        }
-
-        if (soundSpecs) {
-          for (const soundId of soundSpecs.keys()) targetPlayingIds.add(soundId);
-        }
-
-        const sounds = [];
-        for (const s of playlist.sounds) {
-          const explicit = soundSpecs?.get(s.id);
-          const shouldPlay = targetPlayingIds.has(s.id);
-          if (shouldPlay) {
-            const patch = {
-              _id: s.id,
-              playing: true,
-              volume: explicit ? explicit.volume : wholeSpec.volume,
-              fade: explicit ? explicit.fadeMs : wholeSpec.fadeMs
-            };
-            if (explicit) patch.repeat = explicit.repeat;
-            sounds.push(patch);
-          } else if (s.playing) {
-            sounds.push({ _id: s.id, playing: false, pausedTime: null, fade: defaultFade });
-          } else if (s.volume !== wholeSpec.volume || s.fade !== wholeSpec.fadeMs) {
-            // Keep subsequent tracks in sequential/shuffle playlists aligned with the soundscape volume & fade
-            sounds.push({ _id: s.id, volume: wholeSpec.volume, fade: wholeSpec.fadeMs });
-          }
-        }
-
-        updatePromises.push(playlist.update({ playing: targetPlayingIds.size > 0, sounds }));
-        continue;
-      }
-
-      // Case C: Only specific individual tracks / Track Set selections in this playlist
       const sounds = [];
       for (const s of playlist.sounds) {
         const spec = soundSpecs.get(s.id);
@@ -492,7 +704,7 @@ export class AudioEngine {
             repeat: spec.repeat,
             fade: spec.fadeMs
           });
-        } else if (s.playing) {
+        } else if (s.playing && (stopUnmanaged || managedIds?.has(s.id))) {
           sounds.push({
             _id: s.id,
             playing: false,
@@ -501,7 +713,6 @@ export class AudioEngine {
           });
         }
       }
-
       if (sounds.length > 0) {
         updatePromises.push(playlist.update({ playing: true, sounds }));
       }
@@ -510,11 +721,112 @@ export class AudioEngine {
     await Promise.all(updatePromises);
 
     await AudioManagerStore.setRuntimeState({
-      primaryId: primaryId ?? null,
-      layerIds: layerIds.filter(id => id && id !== primaryId),
+      activeTrackSetIds: activatedIds,
+      activeTrackSetVolumes: resolvedVolumes,
+      activeSoundscapeId: activatedIds.length > 0 ? activeSoundscapeId : null,
+      primaryId,
+      layerIds,
       preCombatSnapshot,
       trackSetState: nextTrackSetState
     });
+
+    if (missingNames.length > 0) {
+      ui.notifications.warn(game.i18n.format("FAM.Notifications.TrackSetMissingTracks", {
+        names: missingNames.join(", ")
+      }));
+    }
+  }
+
+  static get libraryPreviewKey() {
+    return this.#libraryPreviewKey;
+  }
+
+  /**
+   * Toggle a GM-only local audition of a single Foundry PlaylistSound from any Audio Library.
+   * Never broadcasts to players.
+   */
+  static toggleLibraryTrackPreview(playlistId, soundId) {
+    const key = `${playlistId}:${soundId}`;
+    if (this.#libraryPreviewKey === key) {
+      this.stopLibraryTrackPreview();
+      return;
+    }
+
+    const soundDoc = game.playlists.get(playlistId)?.sounds.get(soundId);
+    if (!soundDoc?.path) return;
+
+    this.#startLocalPreview(key, soundDoc.path, {
+      volume: Math.clamp(Number(soundDoc.volume ?? 0.7), 0, 1),
+      channel: soundDoc.channel || soundDoc.parent?.channel || "interface"
+    });
+  }
+
+  /**
+   * Toggle a local-only GM audition preview for any audio file path (e.g. Import tab).
+   * Never broadcasts to players.
+   */
+  static toggleFilePreview(filePath, channel = "interface") {
+    if (!filePath) return;
+    const key = `file:${filePath}`;
+    if (this.#libraryPreviewKey === key) {
+      this.stopLibraryTrackPreview();
+      return;
+    }
+    this.#startLocalPreview(key, filePath, { volume: 0.7, channel });
+  }
+
+  static #startLocalPreview(key, path, { volume = 0.7, channel = "interface" } = {}) {
+    const token = ++this.#libraryPreviewToken;
+    if (this.#libraryPreviewSound?.playing) {
+      this.#libraryPreviewSound.stop({ fade: 100, volume: 0 });
+    }
+    this.#libraryPreviewSound = null;
+    this.#libraryPreviewKey = key;
+    Hooks.callAll(HOOKS.STATE_CHANGED);
+
+    const context = game.audio[channel] ?? game.audio.interface;
+    game.audio.play(path, {
+      volume: Math.clamp(Number(volume ?? 0.7), 0, 1),
+      loop: false,
+      context
+    }).then(soundObj => {
+      if (this.#libraryPreviewToken !== token) {
+        soundObj?.stop?.();
+        return;
+      }
+      if (!soundObj || soundObj.failed) {
+        this.#libraryPreviewKey = null;
+        this.#libraryPreviewSound = null;
+        Hooks.callAll(HOOKS.STATE_CHANGED);
+        return;
+      }
+      this.#libraryPreviewSound = soundObj;
+      const cleanup = () => {
+        if (this.#libraryPreviewToken !== token) return;
+        this.#libraryPreviewKey = null;
+        this.#libraryPreviewSound = null;
+        Hooks.callAll(HOOKS.STATE_CHANGED);
+      };
+      soundObj.addEventListener("end", cleanup, { once: true });
+      soundObj.addEventListener("stop", cleanup, { once: true });
+    }).catch(() => {
+      if (this.#libraryPreviewToken === token) {
+        this.#libraryPreviewKey = null;
+        this.#libraryPreviewSound = null;
+        Hooks.callAll(HOOKS.STATE_CHANGED);
+      }
+    });
+  }
+
+  static stopLibraryTrackPreview() {
+    if (!this.#libraryPreviewKey && !this.#libraryPreviewSound) return;
+    this.#libraryPreviewToken++;
+    if (this.#libraryPreviewSound?.playing) {
+      this.#libraryPreviewSound.stop({ fade: 100, volume: 0 });
+    }
+    this.#libraryPreviewSound = null;
+    this.#libraryPreviewKey = null;
+    Hooks.callAll(HOOKS.STATE_CHANGED);
   }
 
   /* -------------------------------------------- */
@@ -525,15 +837,22 @@ export class AudioEngine {
     return this.#previewActive;
   }
 
+  static isPreviewingFor(ownerId) {
+    return this.#previewActive && (!ownerId || this.#previewOwnerId === ownerId);
+  }
+
   /**
    * Start a local-only preview of a draft soundscape so the GM can balance
    * track/playlist/trackset volumes without broadcasting to players.
    * Locally ducks any currently playing live tracks and restores them on stop.
    * @param {object} draftSoundscape
+   * @param {object} [options]
+   * @param {string|null} [options.ownerId=null]
    */
-  static startSoundscapePreview(draftSoundscape) {
+  static startSoundscapePreview(draftSoundscape, { ownerId = null } = {}) {
     // Advance token so any in-flight Sound#load() from a prior preview won't start playing
     const token = ++this.#previewToken;
+    this.#previewOwnerId = ownerId;
 
     // Stop any previous preview sounds first (without un-ducking live audio yet)
     for (const sounds of this.#previewSounds.values()) {
@@ -555,6 +874,7 @@ export class AudioEngine {
     }
 
     this.#previewActive = true;
+    Hooks.callAll(HOOKS.STATE_CHANGED);
 
     const spawnLocalSound = (itemId, playlistSound, volume, loop) => {
       if (!playlistSound?.path) return null;
@@ -643,8 +963,9 @@ export class AudioEngine {
    * Stop the local soundscape preview and smoothly restore whatever live
    * audio was playing before the preview started.
    */
-  static stopSoundscapePreview() {
+  static stopSoundscapePreview({ ownerId = null } = {}) {
     if (!this.#previewActive) return;
+    if (ownerId && this.#previewOwnerId && this.#previewOwnerId !== ownerId) return;
     this.#previewToken++;
 
     for (const sounds of this.#previewSounds.values()) {
@@ -659,6 +980,8 @@ export class AudioEngine {
     }
     this.#duckedLiveSounds.clear();
     this.#previewActive = false;
+    this.#previewOwnerId = null;
+    Hooks.callAll(HOOKS.STATE_CHANGED);
   }
 
   /* -------------------------------------------- */
@@ -704,6 +1027,7 @@ export class AudioEngine {
 
       const entry = {
         id: entryId,
+        stingerId: stinger.id ?? null,
         stingerName: stinger.name || "SFX",
         soundName: soundDoc.name,
         playlistName: playlist.name,
@@ -783,13 +1107,16 @@ export class AudioEngine {
   }
 
   /**
-   * Return metadata for all currently playing or queued SFX stinger tracks.
+   * Return metadata for all currently playing or queued broadcast SFX stinger tracks.
+   * Local GM previews (`broadcast: false`) stay isolated from the main Live Mixer.
    */
   static getActiveStingers() {
     const list = [];
     for (const entry of this.#activeStingers.values()) {
+      if (!entry.broadcast) continue;
       list.push({
         id: entry.id,
+        stingerId: entry.stingerId ?? null,
         stingerName: entry.stingerName,
         soundName: entry.soundName,
         playlistName: entry.playlistName,
@@ -855,6 +1182,49 @@ export class AudioEngine {
     Hooks.callAll(HOOKS.STATE_CHANGED);
   }
 
+  /**
+   * Stop all currently playing or queued tracks belonging to a given Stinger ID.
+   * @param {string} stingerId
+   */
+  static stopStinger(stingerId) {
+    if (!stingerId) return;
+    let stopped = false;
+    for (const [entryId, entry] of [...this.#activeStingers.entries()]) {
+      if (entry.stingerId !== stingerId || !entry.broadcast) continue;
+      if (entry.timerId) clearTimeout(entry.timerId);
+      if (entry.sound?.playing) entry.sound.stop({ fade: 150, volume: 0 });
+      if (!entry.pending) {
+        this.#emitSocket(SOCKET_EVENTS.STINGER_STOP, { entryId, fadeMs: 150 });
+      }
+      this.#stingerVolumeEmitters.delete(entryId);
+      this.#activeStingers.delete(entryId);
+      stopped = true;
+    }
+    if (stopped) Hooks.callAll(HOOKS.STATE_CHANGED);
+  }
+
+  /** Whether any local-only stinger preview track is currently playing or queued. */
+  static get isPreviewingStinger() {
+    for (const entry of this.#activeStingers.values()) {
+      if (!entry.broadcast) return true;
+    }
+    return false;
+  }
+
+  /** Stop all local-only stinger preview tracks (never touches broadcast stingers). */
+  static stopPreviewStingers() {
+    let stopped = false;
+    for (const [id, entry] of Array.from(this.#activeStingers.entries())) {
+      if (entry.broadcast) continue;
+      if (entry.timerId) clearTimeout(entry.timerId);
+      if (entry.sound?.playing) entry.sound.stop({ fade: 120, volume: 0 });
+      this.#stingerVolumeEmitters.delete(id);
+      this.#activeStingers.delete(id);
+      stopped = true;
+    }
+    if (stopped) Hooks.callAll(HOOKS.STATE_CHANGED);
+  }
+
   /* -------------------------------------------- */
   /*  Live Mixer Helpers                          */
   /* -------------------------------------------- */
@@ -870,7 +1240,7 @@ export class AudioEngine {
         tracks.push({
           key,
           playlistId: playlist.id,
-          playlistName: tsMatch ? `${tsMatch.trackSet.name} (${playlist.name})` : playlist.name,
+          playlistName: playlist.name,
           soundId: sound.id,
           soundName: sound.name,
           volume,
@@ -886,14 +1256,37 @@ export class AudioEngine {
     return tracks;
   }
 
+  static #syncTrackSetVolumeDebounced = foundry.utils.debounce(async (tsId, volume) => {
+    const state = AudioManagerStore.getRuntimeState();
+    if (!(state.activeTrackSetIds ?? []).includes(tsId)) return;
+    const nextVolumes = { ...(state.activeTrackSetVolumes ?? {}), [tsId]: volume };
+    await AudioManagerStore.setRuntimeState({ ...state, activeTrackSetVolumes: nextVolumes });
+  }, 300);
+
   static setTrackVolume(playlistId, soundId, volume) {
     const sound = game.playlists.get(playlistId)?.sounds.get(soundId);
     if (!sound) return;
     const clamped = Math.clamp(Number(volume), 0, 1);
     const key = `${playlistId}:${soundId}`;
-    if (clamped > 0) this.#preMuteVolumes.set(key, clamped);
-    // Apply immediate local fade for responsive dragging, matching Foundry's PlaylistDirectory
+    const tsMatch = this.findActiveTrackSetForSound(playlistId, soundId);
+    if (clamped > 0) {
+      this.#preMuteVolumes.set(key, clamped);
+      if (tsMatch) this.#preMuteVolumes.set(`ts:${tsMatch.stateKey}`, clamped);
+    }
+    if (tsMatch) this.#syncTrackSetVolumeDebounced(tsMatch.stateKey, clamped);
+    // Update local source, fade immediately, and keep Foundry's Currently Playing slider in sync
+    sound.updateSource({ volume: clamped });
     sound.sound?.fade(clamped, { duration: 100 });
+    const dirSlider = ui.playlists?.element?.querySelector(
+      `.sound[data-playlist-id="${playlistId}"][data-sound-id="${soundId}"] .sound-volume`
+    );
+    if (dirSlider) {
+      const inputVal = volumeToSlider(clamped);
+      dirSlider.value = inputVal;
+      if (foundry.audio.AudioHelper.volumeToPercentage) {
+        dirSlider.dataset.tooltipText = foundry.audio.AudioHelper.volumeToPercentage(inputVal);
+      }
+    }
     sound.debounceVolume(clamped);
   }
 
@@ -901,11 +1294,16 @@ export class AudioEngine {
     const sound = game.playlists.get(playlistId)?.sounds.get(soundId);
     if (!sound) return;
     const key = `${playlistId}:${soundId}`;
+    const tsMatch = this.findActiveTrackSetForSound(playlistId, soundId);
     if (sound.volume > 0) {
       this.#preMuteVolumes.set(key, sound.volume);
+      if (tsMatch) this.#preMuteVolumes.set(`ts:${tsMatch.stateKey}`, sound.volume);
       await sound.update({ volume: 0 });
     } else {
-      const restore = this.#preMuteVolumes.get(key) ?? 0.5;
+      const restore = this.#preMuteVolumes.get(key)
+        ?? (tsMatch ? this.#preMuteVolumes.get(`ts:${tsMatch.stateKey}`) : undefined)
+        ?? tsMatch?.trackSet?.defaultVolume
+        ?? 0.5;
       await sound.update({ volume: restore });
     }
   }
@@ -915,5 +1313,6 @@ export class AudioEngine {
     const sound = playlist?.sounds.get(soundId);
     if (!playlist || !sound) return;
     await playlist.stopSound(sound);
+    await this.reconcileRuntimeState();
   }
 }

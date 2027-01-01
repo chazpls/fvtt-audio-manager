@@ -1,62 +1,252 @@
-<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="tracksets">
-  <div class="fam-toolbar">
-    <div class="fam-search-wrap">
-      <i class="fa-solid fa-magnifying-glass"></i>
-      <input type="search" class="fam-search" name="trackSetSearch" value="{{trackSetSearchQuery}}"
-             placeholder="{{localize 'FAM.TrackSets.SearchPlaceholder'}}" autocomplete="off">
-    </div>
-    <button type="button" class="fam-btn fam-btn-primary" data-action="createTrackSet">
-      <i class="fa-solid fa-plus"></i> {{localize "FAM.TrackSets.Add"}}
-    </button>
-  </div>
-
-  <div class="fam-scroll-area">
-    {{#if trackSets.length}}
-      <div class="fam-card-grid">
-        {{#each trackSets as |ts|}}
-          <article class="fam-card fam-trackset-lib-card" data-trackset-id="{{ts.id}}">
-            <header class="fam-card-header">
-              <div class="fam-card-title-wrap">
-                <span class="fam-badge fam-badge-ts">
-                  <i class="fa-solid {{#if ts.isShuffle}}fa-shuffle{{else}}fa-arrow-down-short-wide{{/if}}"></i>
-                </span>
-                <h3 class="fam-card-title">{{ts.name}}</h3>
-              </div>
-              <div class="fam-card-menu">
-                <button type="button" class="fam-icon-btn" title="{{localize 'FAM.TrackSets.TitleEdit'}}"
-                        data-action="editTrackSet" data-trackset-id="{{ts.id}}">
-                  <i class="fa-solid fa-pen"></i>
-                </button>
-                <button type="button" class="fam-icon-btn fam-danger" title="Delete"
-                        data-action="deleteTrackSet" data-trackset-id="{{ts.id}}">
-                  <i class="fa-solid fa-trash"></i>
-                </button>
-              </div>
-            </header>
-
-            <div class="fam-card-meta">
-              <span><i class="fa-solid fa-music"></i> {{ts.trackSummary}}</span>
-              <span>{{ts.usageSummary}}</span>
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" role="tabpanel" data-group="primary" data-tab="tracksets">
+  <div class="fam-stinger-split {{#unless trackSetLibraryOpen}}is-library-collapsed{{/unless}}">
+    {{#if trackSetLibraryOpen}}
+      <!-- Left: Collapsible Quick Add Foundry Audio Library -->
+      <aside class="fam-stinger-library">
+        <header class="fam-col-header">
+          <div class="fam-col-header-row">
+            <h4><i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.LibraryHeader"}}</h4>
+            <button type="button" class="fam-icon-btn" data-action="toggleTrackSetLibrary"
+                    title="{{localize 'FAM.Common.Close'}}" aria-label="{{localize 'FAM.Common.Close'}}">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+          <input type="search" class="fam-trackset-lib-search" name="trackSetLibrarySearch" value="{{trackSetLibrarySearch}}"
+                 placeholder="{{localize 'FAM.Editor.LibrarySearch'}}" aria-label="{{localize 'FAM.Editor.LibrarySearch'}}" autocomplete="off">
+        </header>
+        <div class="fam-col-scroll">
+          {{#if libraryPlaylists.length}}
+            {{#each libraryPlaylists as |pl|}}
+              <details class="fam-lib-playlist" data-playlist-id="{{pl.id}}" {{#if pl.isOpen}}open{{/if}}>
+                <summary class="fam-lib-playlist-header" title="{{#if pl.folderPath}}{{pl.folderPath}} / {{/if}}{{pl.name}}">
+                  <span class="fam-lib-playlist-title">
+                    {{#if pl.folderLabel}}
+                      <span class="fam-lib-folder"><i class="fa-regular fa-folder"></i> {{pl.folderLabel}}</span>
+                    {{/if}}
+                    <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
+                  </span>
+                  <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary fam-btn-quick-all" data-action="quickAddPlaylistAsSet"
+                          data-playlist-id="{{pl.id}}" title="{{localize 'FAM.TrackSets.QuickAddPlaylist'}}">
+                    <i class="fa-solid fa-plus"></i>
+                    <span class="fam-play-label"
+                          data-label-default="{{localize 'FAM.TrackSets.QuickAddAll'}}"
+                          data-label-shift="{{localize 'FAM.TrackSets.QuickAddEach'}}">{{localize "FAM.TrackSets.QuickAddAll"}}</span>
+                  </button>
+                </summary>
+                <ul class="fam-lib-sounds">
+                  {{#each pl.sounds as |snd|}}
+                    <li class="fam-lib-sound">
+                      <span class="fam-lib-sound-name" title="{{snd.name}}">{{snd.name}}</span>
+                      <span class="fam-lib-sound-right">
+                        <button type="button" class="fam-icon-btn {{#if snd.isPreviewing}}is-previewing{{/if}}"
+                                data-action="previewLibraryTrack" data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                title="{{#if snd.isPreviewing}}{{localize 'FAM.Editor.StopPreview'}}{{else}}{{localize 'FAM.Editor.Preview'}}{{/if}}"
+                                aria-label="{{localize 'FAM.Editor.Preview'}}: {{snd.name}}">
+                          <i class="fa-solid {{#if snd.isPreviewing}}fa-stop{{else}}fa-play{{/if}}"></i>
+                        </button>
+                        <button type="button" class="fam-icon-btn" data-action="quickAddTrackAsSet"
+                                data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                title="{{localize 'FAM.TrackSets.QuickAddTrack'}}" aria-label="{{localize 'FAM.TrackSets.QuickAddTrack'}}: {{snd.name}}">
+                          <i class="fa-solid fa-plus"></i>
+                        </button>
+                      </span>
+                    </li>
+                  {{/each}}
+                </ul>
+              </details>
+            {{/each}}
+          {{else}}
+            <div class="fam-empty-state fam-empty-xs">
+              <p>{{#if hasLibraryPlaylists}}{{localize "FAM.Common.LibraryNoMatches"}}{{else}}{{localize "FAM.Common.LibraryEmpty"}}{{/if}}</p>
             </div>
-
-            {{#if ts.previewTracks.length}}
-              <ul class="fam-ts-preview-list">
-                {{#each ts.previewTracks as |name|}}
-                  <li>{{name}}</li>
-                {{/each}}
-                {{#if ts.moreCount}}
-                  <li class="fam-ts-more">+{{ts.moreCount}} more…</li>
-                {{/if}}
-              </ul>
-            {{/if}}
-          </article>
-        {{/each}}
-      </div>
-    {{else}}
-      <div class="fam-empty-state">
-        <i class="fa-solid fa-list-ul"></i>
-        <p>{{#if hasAnyTrackSets}}{{localize "FAM.TrackSets.NoMatches"}}{{else}}{{localize "FAM.TrackSets.Empty"}}{{/if}}</p>
-      </div>
+          {{/if}}
+        </div>
+      </aside>
     {{/if}}
+
+    <!-- Right: Mixing Board (Track Sets + Soundscape Search Strip) -->
+    <div class="fam-stinger-board">
+      <div class="fam-toolbar">
+        <button type="button" class="fam-btn fam-btn-secondary {{#if trackSetLibraryOpen}}is-toggled{{/if}}"
+                data-action="toggleTrackSetLibrary" aria-expanded="{{#if trackSetLibraryOpen}}true{{else}}false{{/if}}">
+          <i class="fa-solid fa-book-open"></i> {{localize "FAM.TrackSets.QuickAddLibrary"}}
+        </button>
+        <div class="fam-search-wrap">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="search" class="fam-search" name="trackSetSearch" value="{{trackSetSearchQuery}}"
+                 placeholder="{{localize 'FAM.TrackSets.SearchPlaceholder'}}" aria-label="{{localize 'FAM.TrackSets.SearchPlaceholder'}}" autocomplete="off">
+        </div>
+        <button type="button" class="fam-btn fam-btn-secondary {{#if editMode}}is-toggled{{/if}}"
+                data-action="toggleEditMode"
+                title="{{#if editMode}}{{localize 'FAM.Common.LockBoardTitle'}}{{else}}{{localize 'FAM.Common.UnlockBoardTitle'}}{{/if}}"
+                aria-pressed="{{#if editMode}}true{{else}}false{{/if}}">
+          <i class="fa-solid {{#if editMode}}fa-lock-open{{else}}fa-lock{{/if}}"></i>
+          {{#if editMode}}{{localize "FAM.Common.Editing"}}{{else}}{{localize "FAM.Common.Edit"}}{{/if}}
+        </button>
+        <button type="button" class="fam-btn fam-btn-secondary" data-action="manageCategories">
+          <i class="fa-solid fa-folder-gear"></i> {{localize "FAM.Categories.Manage"}}
+        </button>
+        <button type="button" class="fam-btn fam-btn-primary" data-action="createTrackSet">
+          <i class="fa-solid fa-plus"></i> {{localize "FAM.TrackSets.Add"}}
+        </button>
+      </div>
+
+      <div class="fam-board-body">
+        {{#if matchingSoundscapes.length}}
+          <div class="fam-board-presets-strip">
+            <div class="fam-lib-section-label">
+              <i class="fa-solid fa-layer-group"></i> {{localize "FAM.TrackSets.MatchingSoundscapes"}}
+            </div>
+            <div class="fam-board-presets-row">
+              {{#each matchingSoundscapes as |sc|}}
+                <div class="fam-preset-pill {{#if sc.isActive}}is-active{{/if}}">
+                  <span class="fam-preset-pill-icons">
+                    {{#each sc.categories as |cat|}}
+                      <i class="{{cat.icon}}" style="color: {{cat.color}};" title="{{cat.name}}"></i>
+                    {{/each}}
+                  </span>
+                  <span class="fam-preset-pill-name" title="{{sc.trackSetSummary}}">{{sc.name}}</span>
+                  {{#if sc.isActive}}
+                    <button type="button" class="fam-btn fam-btn-xs fam-btn-active" data-action="stopSoundscape"
+                            data-soundscape-id="{{sc.id}}" title="{{localize 'FAM.Soundscapes.Stop'}}">
+                      <i class="fa-solid fa-stop"></i> {{localize "FAM.Soundscapes.Stop"}}
+                    </button>
+                  {{else}}
+                    <button type="button" class="fam-btn fam-btn-xs fam-btn-play" data-action="playSoundscape"
+                            data-soundscape-id="{{sc.id}}" title="{{localize 'FAM.Soundscapes.PlayTooltip'}}">
+                      <i class="fa-solid fa-play"></i> {{localize "FAM.Soundscapes.Play"}}
+                    </button>
+                    <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary" data-action="toggleLayer"
+                            data-soundscape-id="{{sc.id}}" title="{{localize 'FAM.Soundscapes.LayerTooltip'}}">
+                      <i class="fa-solid fa-plus"></i> {{localize "FAM.Soundscapes.Layer"}}
+                    </button>
+                  {{/if}}
+                </div>
+              {{/each}}
+            </div>
+          </div>
+        {{/if}}
+
+        {{#if trackSets.length}}
+          <div class="fam-columns-board">
+            {{#each categoryColumns as |col|}}
+              <section class="fam-cat-column" data-category-id="{{col.id}}" style="--fam-cat-color: {{col.color}};">
+                <header class="fam-cat-column-header">
+                  <i class="{{col.icon}}"></i>
+                  <h4>{{col.name}}</h4>
+                  <span class="fam-cat-column-count">{{col.items.length}}</span>
+                </header>
+                <div class="fam-cat-column-body">
+                  {{#each col.items as |ts|}}
+                    <article class="fam-col-card {{#if ts.isPlaying}}is-primary{{/if}} {{#if ts.isPresetOnly}}is-preset-only{{/if}}"
+                             draggable="true" data-trackset-id="{{ts.id}}">
+                      <div class="fam-col-card-top">
+                        <span class="fam-drag-handle" title="{{localize 'FAM.Macros.DragTrackSetHint'}}">
+                          <i class="fa-solid fa-grip-vertical"></i>
+                        </span>
+                        <span class="fam-col-card-name" title="{{ts.name}} ({{ts.trackSummary}})">{{ts.name}}</span>
+                        {{#if ts.isPresetOnly}}
+                          <span class="fam-badge fam-badge-ts" title="{{localize 'FAM.TrackSets.PresetOnlyHint'}}">{{localize "FAM.TrackSets.PresetOnlyBadge"}}</span>
+                        {{/if}}
+                        {{#if ts.hasMissing}}
+                          <span class="fam-badge fam-badge-warn" title="{{localize 'FAM.Soundscapes.MissingRef'}}">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                          </span>
+                        {{/if}}
+                        {{#if ../../editMode}}
+                          <button type="button" class="fam-icon-btn" title="{{localize 'FAM.TrackSets.TitleEdit'}}"
+                                  aria-label="{{localize 'FAM.TrackSets.TitleEdit'}}: {{ts.name}}"
+                                  data-action="editTrackSet" data-trackset-id="{{ts.id}}">
+                            <i class="fa-solid fa-pen"></i>
+                          </button>
+                          <button type="button" class="fam-icon-btn fam-danger" title="{{localize 'FAM.TrackSets.DeleteTitle'}}"
+                                  aria-label="{{localize 'FAM.TrackSets.DeleteTitle'}}: {{ts.name}}"
+                                  data-action="deleteTrackSet" data-trackset-id="{{ts.id}}">
+                            <i class="fa-solid fa-trash"></i>
+                          </button>
+                        {{/if}}
+                      </div>
+                      {{#if ../../showColumnTags}}
+                        <div class="fam-tag-row fam-col-tag-row">
+                          {{#each ts.tags as |tag|}}
+                            <span class="fam-tag">
+                              <button type="button" class="fam-tag-filter-btn" data-action="filterTrackSetByTag" data-tag="{{tag}}"
+                                      title="{{localize 'FAM.Soundscapes.FilterByTag' tag=tag}}">#{{tag}}</button>
+                              {{#if ../../../editMode}}
+                                <button type="button" class="fam-tag-remove" data-action="removeTrackSetTag"
+                                        data-trackset-id="{{../id}}" data-tag="{{tag}}"
+                                        title="{{localize 'FAM.Soundscapes.RemoveTag'}}" aria-label="{{localize 'FAM.Soundscapes.RemoveTag'}}: {{tag}}">
+                                  <i class="fa-solid fa-xmark"></i>
+                                </button>
+                              {{/if}}
+                            </span>
+                          {{/each}}
+                          {{#if ../../editMode}}
+                            {{#if ts.isAddingTag}}
+                              <input type="text" class="fam-inline-tag-input" data-trackset-id="{{ts.id}}"
+                                     placeholder="{{localize 'FAM.Soundscapes.TagPlaceholder'}}" autocomplete="off">
+                            {{else}}
+                              <button type="button" class="fam-tag-add-btn" data-action="startAddTrackSetTag"
+                                      data-trackset-id="{{ts.id}}" title="{{localize 'FAM.Soundscapes.AddTag'}}">
+                                <i class="fa-solid fa-plus"></i> tag
+                              </button>
+                            {{/if}}
+                          {{/if}}
+                        </div>
+                      {{/if}}
+                      <div class="fam-col-card-actions">
+                        {{#if ts.isPlaying}}
+                          <button type="button" class="fam-btn fam-btn-xs fam-btn-active" data-action="stopTrackSet" data-trackset-id="{{ts.id}}"
+                                  title="{{localize 'FAM.Soundscapes.Stop'}}"
+                                  aria-label="{{localize 'FAM.Soundscapes.Stop'}}: {{ts.name}}">
+                            <i class="fa-solid fa-stop"></i>
+                            <span class="fam-stop-label">{{localize "FAM.Soundscapes.Stop"}}</span>
+                          </button>
+                        {{else}}
+                          <button type="button" class="fam-btn fam-btn-xs fam-btn-play has-shift-action {{#if ts.willReplaceCategory}}is-swap{{/if}}"
+                                  data-action="playTrackSet" data-trackset-id="{{ts.id}}"
+                                  title="{{ts.playTooltip}}"
+                                  aria-label="{{ts.playLabel}}: {{ts.name}}">
+                            <i class="fa-solid {{#if ts.willReplaceCategory}}fa-arrow-right-arrow-left{{else}}fa-play{{/if}}"></i>
+                            <span class="fam-play-label"
+                                  data-label-default="{{ts.playLabel}}"
+                                  data-label-shift="{{localize 'FAM.Soundscapes.PlayReplaceAll'}}">{{ts.playLabel}}</span>
+                          </button>
+                          {{#if col.id}}
+                            <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary"
+                                    data-action="toggleTrackSetLayer" data-trackset-id="{{ts.id}}"
+                                    title="{{localize 'FAM.TrackSets.LayerTooltip'}}"
+                                    aria-label="{{localize 'FAM.Soundscapes.Layer'}}: {{ts.name}}">
+                              <i class="fa-solid fa-plus"></i>
+                              <span class="fam-btn-text">{{localize "FAM.Soundscapes.Layer"}}</span>
+                            </button>
+                          {{/if}}
+                        {{/if}}
+                      </div>
+                    </article>
+                  {{/each}}
+                </div>
+              </section>
+            {{/each}}
+          </div>
+        {{else}}
+          <div class="fam-empty-state">
+            <i class="fa-solid fa-sliders"></i>
+            <p>{{#if hasAnyTrackSets}}{{localize "FAM.TrackSets.NoMatches"}}{{else}}{{localize "FAM.TrackSets.Empty"}}{{/if}}</p>
+            {{#if hasActiveFilters}}
+              <button type="button" class="fam-btn fam-btn-secondary" data-action="clearTrackSetFilters">
+                <i class="fa-solid fa-filter-circle-xmark"></i> {{localize "FAM.Common.ClearFilters"}}
+              </button>
+            {{else unless hasAnyTrackSets}}
+              {{#unless trackSetLibraryOpen}}
+                <button type="button" class="fam-btn fam-btn-secondary" data-action="toggleTrackSetLibrary">
+                  <i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.OpenQuickAdd"}}
+                </button>
+              {{/unless}}
+            {{/if}}
+          </div>
+        {{/if}}
+      </div>
+    </div>
   </div>
 </section>

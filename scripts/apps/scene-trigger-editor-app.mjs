@@ -1,7 +1,7 @@
 import { MODULE_ID } from "../constants.mjs";
 import { AudioManagerStore } from "../store.mjs";
 
-const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const { ApplicationV2, DialogV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const SOUNDSCAPE_DRAG_MIME = "application/x-fam-soundscape-id";
 
@@ -11,17 +11,17 @@ const COMBAT_MODE_META = {
   replacePrimary: {
     labelKey: "FAM.Automation.CombatModeReplacePrimary",
     cssClass: "fam-badge-tr",
-    title: "Replaces the active Primary soundscape while keeping Layers playing (click to cycle)"
+    titleKey: "FAM.Automation.CombatModeTooltipPrimary"
   },
   replaceAll: {
     labelKey: "FAM.Automation.CombatModeReplaceAll",
     cssClass: "fam-badge-combat",
-    title: "Replaces all active soundscapes (Primary and Layers) (click to cycle)"
+    titleKey: "FAM.Automation.CombatModeTooltipAll"
   },
   layer: {
     labelKey: "FAM.Soundscapes.Layer",
     cssClass: "fam-badge-ts",
-    title: "Layers on top of active soundscapes without stopping them (click to cycle)"
+    titleKey: "FAM.Automation.CombatModeTooltipLayer"
   }
 };
 
@@ -37,21 +37,50 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
    * @param {object} [options]
    */
   constructor(sceneId = null, options = {}) {
-    const id = sceneId ? `fam-scene-trigger-editor-${sceneId}` : "fam-scene-trigger-editor-new";
-    super({ ...options, id });
+    const isGlobalCombat = Boolean(options.globalCombat);
+    const id = isGlobalCombat
+      ? "fam-default-combat-trigger-editor"
+      : (sceneId ? `fam-scene-trigger-editor-${sceneId}` : "fam-scene-trigger-editor-new");
+    const mergedOptions = {
+      ...options,
+      id,
+      position: {
+        ...(options.position ?? {}),
+        width: isGlobalCombat ? 740 : 980,
+        height: isGlobalCombat ? 560 : 600
+      },
+      window: {
+        ...(options.window ?? {}),
+        icon: isGlobalCombat ? "fa-solid fa-swords" : "fa-solid fa-map"
+      }
+    };
+    super(mergedOptions);
 
-    const existing = sceneId ? AudioManagerStore.getTriggers().scenes?.[sceneId] : null;
-    this.originalSceneId = sceneId || null;
-    this.selectedSceneId = sceneId || "";
-    this.activationIds = existing ? [...(existing.activation ?? [])] : [];
-    this.combatItems = existing ? foundry.utils.deepClone(existing.combat?.items ?? []) : [];
-    this.activeZone = "activation";
+    this.isGlobalCombat = isGlobalCombat;
+    if (isGlobalCombat) {
+      const combatCfg = AudioManagerStore.getTriggers().combat;
+      this.originalSceneId = null;
+      this.selectedSceneId = "";
+      this.activationIds = [];
+      this.combatItems = foundry.utils.deepClone(combatCfg?.items ?? []);
+      this.activeZone = "combat";
+    } else {
+      const existing = sceneId ? AudioManagerStore.getTriggers().scenes?.[sceneId] : null;
+      this.originalSceneId = sceneId || null;
+      this.selectedSceneId = sceneId || "";
+      this.activationIds = existing ? [...(existing.activation ?? [])] : [];
+      this.combatItems = existing ? foundry.utils.deepClone(existing.combat?.items ?? []) : [];
+      this.activeZone = "activation";
+    }
     this.sceneSearch = "";
     this.soundscapeSearch = "";
+    this.selectedTrackSetCategory = "";
     this.navOnly = false;
+    this.#loadedExistingSceneId = null;
     this.#dirty = false;
   }
 
+  #loadedExistingSceneId;
   #dirty;
 
   static DEFAULT_OPTIONS = {
@@ -66,11 +95,8 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     },
     actions: {
       selectScene: SceneTriggerEditorApp.#onSelectScene,
-      selectZone: SceneTriggerEditorApp.#onSelectZone,
-      cycleCombatItemMode: SceneTriggerEditorApp.#onCycleCombatItemMode,
+      selectTrackSetCategory: SceneTriggerEditorApp.#onSelectTrackSetCategory,
       addSoundscape: SceneTriggerEditorApp.#onAddSoundscape,
-      moveSoundscapeUp: SceneTriggerEditorApp.#onMoveSoundscapeUp,
-      moveSoundscapeDown: SceneTriggerEditorApp.#onMoveSoundscapeDown,
       removeSoundscape: SceneTriggerEditorApp.#onRemoveSoundscape,
       save: SceneTriggerEditorApp.#onSave,
       cancel: SceneTriggerEditorApp.#onCancel
@@ -81,15 +107,18 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     body: {
       template: `modules/${MODULE_ID}/templates/scene-trigger-editor.hbs`,
       scrollable: [
-        ".fam-editor-col:nth-child(1) .fam-col-scroll",
+        ".fam-col-scenes .fam-col-scroll",
+        ".fam-col-tracksets .fam-col-scroll",
         ".fam-sc-dropzone[data-zone='activation'] .fam-col-scroll",
-        ".fam-sc-dropzone[data-zone='combat'] .fam-col-scroll",
-        ".fam-editor-col:nth-child(3) .fam-col-scroll"
+        ".fam-sc-dropzone[data-zone='combat'] .fam-col-scroll"
       ]
     }
   };
 
   get title() {
+    if (this.isGlobalCombat) {
+      return game.i18n.localize("FAM.Automation.EditDefaultCombatTrigger");
+    }
     return game.i18n.localize(
       this.originalSceneId ? "FAM.Automation.EditSceneTrigger" : "FAM.Automation.AddSceneTrigger"
     );
@@ -111,9 +140,38 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
   async _prepareContext() {
     const triggers = AudioManagerStore.getTriggers();
     const categories = AudioManagerStore.getCategories();
+    const trackSetCategories = AudioManagerStore.getCategories("soundscape").map(c => ({
+      ...c,
+      active: c.id === this.selectedTrackSetCategory
+    }));
     const catMap = new Map(categories.map(c => [c.id, c]));
-    const allSoundscapes = AudioManagerStore.getSoundscapes().sort((a, b) => a.name.localeCompare(b.name));
-    const scMap = new Map(allSoundscapes.map(sc => [sc.id, sc]));
+    const allTrackSets = AudioManagerStore.getTrackSets().sort((a, b) => a.name.localeCompare(b.name));
+    const tsMap = new Map(allTrackSets.map(ts => [ts.id, ts]));
+    const scMap = new Map(AudioManagerStore.getSoundscapes().map(sc => [sc.id, sc]));
+    const resolveNameAndCat = id => {
+      const ts = tsMap.get(id);
+      if (ts) {
+        const cat = catMap.get(ts.categoryId);
+        return {
+          name: ts.name,
+          categoryColor: cat?.color ?? "#64748b",
+          categoryName: cat?.name ?? ""
+        };
+      }
+      const sc = scMap.get(id);
+      if (sc) {
+        return {
+          name: sc.name,
+          categoryColor: "#64748b",
+          categoryName: game.i18n.localize("FAM.Tabs.Soundscapes")
+        };
+      }
+      return {
+        name: game.i18n.localize("FAM.Common.Missing"),
+        categoryColor: "#64748b",
+        categoryName: ""
+      };
+    };
 
     // Left: Filtered Scenes Library
     const sceneQ = this.sceneSearch.trim().toLowerCase();
@@ -144,70 +202,78 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     const selectedScene = this.selectedSceneId ? game.scenes.get(this.selectedSceneId) : null;
 
     const activationSoundscapes = this.activationIds.map((id, index) => {
-      const sc = scMap.get(id);
-      const cat = sc ? catMap.get(sc.categoryId) : null;
+      const info = resolveNameAndCat(id);
       return {
         id,
         index,
         isFirst: index === 0,
         isLast: index === this.activationIds.length - 1,
-        name: sc?.name ?? game.i18n.localize("FAM.Common.Missing"),
-        categoryColor: cat?.color ?? "#64748b",
+        name: info.name,
+        categoryColor: info.categoryColor,
+        categoryName: info.categoryName,
         isPrimary: index === 0
       };
     });
 
     const combatSoundscapes = this.combatItems.map((item, index) => {
-      const sc = scMap.get(item.id);
-      const cat = sc ? catMap.get(sc.categoryId) : null;
+      const info = resolveNameAndCat(item.id);
       const meta = COMBAT_MODE_META[item.mode] ?? COMBAT_MODE_META.replacePrimary;
       return {
         id: item.id,
         index,
         isFirst: index === 0,
         isLast: index === this.combatItems.length - 1,
-        name: sc?.name ?? game.i18n.localize("FAM.Common.Missing"),
-        categoryColor: cat?.color ?? "#64748b",
+        name: info.name,
+        categoryColor: info.categoryColor,
         mode: item.mode,
+        isReplacePrimary: item.mode === "replacePrimary",
+        isReplaceAll: item.mode === "replaceAll",
+        isLayer: item.mode === "layer",
         modeLabel: game.i18n.localize(meta.labelKey),
         modeCssClass: meta.cssClass,
-        modeTitle: meta.title
+        modeTitle: game.i18n.localize(meta.titleKey)
       };
     });
 
-    // Right: Searchable Soundscapes Library
-    const activeIds = this.activeZone === "combat"
-      ? this.combatItems.map(i => i.id)
-      : this.activationIds;
+    // Middle: Searchable Track Sets Library with explicit per-zone quick-add state
+    const activationSet = new Set(this.activationIds);
+    const combatSet = new Set(this.combatItems.map(i => i.id));
     const scQ = this.soundscapeSearch.trim().toLowerCase().replace(/^#/, "");
-    const librarySoundscapes = allSoundscapes
-      .filter(sc => {
+    const reusableTrackSets = allTrackSets.filter(ts => !ts.presetOnly);
+    const librarySoundscapes = reusableTrackSets
+      .filter(ts => {
+        if (this.selectedTrackSetCategory && ts.categoryId !== this.selectedTrackSetCategory) return false;
         if (!scQ) return true;
-        const inName = sc.name.toLowerCase().includes(scQ);
-        const inTags = (sc.tags ?? []).some(t => t.includes(scQ));
+        const inName = ts.name.toLowerCase().includes(scQ);
+        const inTags = (ts.tags ?? []).some(t => t.includes(scQ));
         return inName || inTags;
       })
-      .map(sc => {
-        const cat = catMap.get(sc.categoryId);
+      .map(ts => {
+        const cat = catMap.get(ts.categoryId);
         return {
-          id: sc.id,
-          name: sc.name,
+          id: ts.id,
+          name: ts.name,
           categoryColor: cat?.color ?? "#64748b",
           categoryIcon: cat?.icon ?? "fa-solid fa-music",
-          inActiveZone: activeIds.includes(sc.id)
+          inActivation: activationSet.has(ts.id),
+          inCombat: combatSet.has(ts.id)
         };
       });
 
     return {
+      isGlobalCombat: this.isGlobalCombat,
+      canAddToCombat: this.isGlobalCombat || Boolean(selectedScene),
       scenes,
       sceneSearch: this.sceneSearch,
       soundscapeSearch: this.soundscapeSearch,
+      selectedTrackSetCategory: this.selectedTrackSetCategory,
+      trackSetCategories,
       navOnly: this.navOnly,
+      hasSelectedScene: Boolean(selectedScene),
       selectedSceneName: selectedScene?.name ?? null,
-      activeZoneIsActivation: this.activeZone === "activation",
-      activeZoneIsCombat: this.activeZone === "combat",
       activationSoundscapes,
       combatSoundscapes,
+      hasAnyTrackSets: reusableTrackSets.length > 0,
       librarySoundscapes
     };
   }
@@ -243,6 +309,20 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
       this.render({ force: false });
     });
 
+    for (const sel of root.querySelectorAll(".fam-combat-mode-select")) {
+      sel.addEventListener("change", ev => {
+        const scId = ev.currentTarget.dataset.soundscapeId;
+        const item = this.combatItems.find(i => i.id === scId);
+        if (!item) return;
+        const nextMode = ev.currentTarget.value;
+        if (!COMBAT_MODE_CYCLE.includes(nextMode)) return;
+        item.mode = nextMode;
+        const meta = COMBAT_MODE_META[nextMode] ?? COMBAT_MODE_META.replacePrimary;
+        ev.currentTarget.title = game.i18n.localize(meta.titleKey);
+        this.#dirty = true;
+      });
+    }
+
     // Drag start on Soundscapes Library items
     for (const item of root.querySelectorAll(".fam-sc-lib-item[data-soundscape-id]")) {
       item.addEventListener("dragstart", ev => {
@@ -257,6 +337,7 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     for (const dropZone of root.querySelectorAll(".fam-sc-dropzone[data-zone]")) {
       const zone = dropZone.dataset.zone;
       dropZone.addEventListener("dragover", ev => {
+        if (!this.isGlobalCombat && !this.selectedSceneId) return;
         if (!ev.dataTransfer.types.includes(SOUNDSCAPE_DRAG_MIME)) return;
         ev.preventDefault();
         ev.dataTransfer.dropEffect = "copy";
@@ -268,6 +349,7 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
         }
       });
       dropZone.addEventListener("drop", ev => {
+        if (!this.isGlobalCombat && !this.selectedSceneId) return;
         ev.preventDefault();
         dropZone.classList.remove("is-dragover");
         const scId = ev.dataTransfer.getData(SOUNDSCAPE_DRAG_MIME);
@@ -280,64 +362,69 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     }
   }
 
-  static #onSelectScene(event, target) {
+  async close(options = {}) {
+    if (this.#dirty && !options.skipDirtyCheck) {
+      const confirmed = await DialogV2.confirm({
+        window: { title: game.i18n.localize("FAM.Editor.UnsavedTitle") },
+        content: `<p>${game.i18n.localize("FAM.Editor.UnsavedConfirm")}</p>`
+      });
+      if (!confirmed) return this;
+    }
+    return super.close(options);
+  }
+
+  static async #onSelectScene(event, target) {
     const sceneId = target.dataset.sceneId;
-    if (!sceneId) return;
+    if (!sceneId || sceneId === this.selectedSceneId) return;
+
+    if (this.originalSceneId && sceneId !== this.originalSceneId) {
+      const fromName = game.scenes.get(this.originalSceneId)?.name ?? "Scene";
+      const toName = game.scenes.get(sceneId)?.name ?? "Scene";
+      const confirmed = await DialogV2.confirm({
+        window: { title: game.i18n.localize("FAM.Automation.SwitchSceneTitle") },
+        content: `<p>${game.i18n.format("FAM.Automation.SwitchSceneConfirm", {
+          from: foundry.utils.escapeHTML(fromName),
+          to: foundry.utils.escapeHTML(toName)
+        })}</p>`
+      });
+      if (!confirmed) return;
+      this.#dirty = true;
+    }
+
+    if (!this.originalSceneId && this.#dirty && this.selectedSceneId && this.selectedSceneId !== sceneId) {
+      const fromName = game.scenes.get(this.selectedSceneId)?.name ?? "Scene";
+      const toName = game.scenes.get(sceneId)?.name ?? "Scene";
+      const confirmed = await DialogV2.confirm({
+        window: { title: game.i18n.localize("FAM.Automation.SwitchSceneTitle") },
+        content: `<p>${game.i18n.format("FAM.Automation.SwitchSceneConfirm", {
+          from: foundry.utils.escapeHTML(fromName),
+          to: foundry.utils.escapeHTML(toName)
+        })}</p>`
+      });
+      if (!confirmed) return;
+    }
+
     this.selectedSceneId = sceneId;
 
     if (!this.originalSceneId && !this.#dirty) {
       const existing = AudioManagerStore.getTriggers().scenes?.[sceneId];
       this.activationIds = existing ? [...(existing.activation ?? [])] : [];
       this.combatItems = existing ? foundry.utils.deepClone(existing.combat?.items ?? []) : [];
+      this.#loadedExistingSceneId = existing ? sceneId : null;
     }
     this.render();
   }
 
-  static #onSelectZone(event, target) {
-    const zone = target.dataset.zone;
-    if (zone === "activation" || zone === "combat") {
-      this.activeZone = zone;
-      this.render();
-    }
-  }
-
-  static #onCycleCombatItemMode(event, target) {
-    const id = target.dataset.soundscapeId;
-    const item = this.combatItems.find(i => i.id === id);
-    if (!item) return;
-    const idx = COMBAT_MODE_CYCLE.indexOf(item.mode);
-    item.mode = COMBAT_MODE_CYCLE[(idx + 1) % COMBAT_MODE_CYCLE.length];
-    this.#dirty = true;
-    this.render();
+  static #onSelectTrackSetCategory(event, target) {
+    this.selectedTrackSetCategory = target.dataset.categoryId || "";
+    this.render({ force: false });
   }
 
   static #onAddSoundscape(event, target) {
     const id = target.dataset.soundscapeId;
-    if (this.#addSoundscapeToZone(this.activeZone, id)) {
-      this.#dirty = true;
-      this.render();
-    }
-  }
-
-  static #onMoveSoundscapeUp(event, target) {
-    const zone = target.dataset.zone || "activation";
-    const list = zone === "combat" ? this.combatItems : this.activationIds;
-    const idx = Number(target.dataset.index);
-    if (idx > 0 && idx < list.length) {
-      const [moved] = list.splice(idx, 1);
-      list.splice(idx - 1, 0, moved);
-      this.#dirty = true;
-      this.render();
-    }
-  }
-
-  static #onMoveSoundscapeDown(event, target) {
-    const zone = target.dataset.zone || "activation";
-    const list = zone === "combat" ? this.combatItems : this.activationIds;
-    const idx = Number(target.dataset.index);
-    if (idx >= 0 && idx < list.length - 1) {
-      const [moved] = list.splice(idx, 1);
-      list.splice(idx + 1, 0, moved);
+    const zone = target.dataset.zone || this.activeZone;
+    if (this.#addSoundscapeToZone(zone, id)) {
+      this.activeZone = zone;
       this.#dirty = true;
       this.render();
     }
@@ -356,6 +443,19 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
   }
 
   static async #onSave() {
+    if (this.isGlobalCombat) {
+      await AudioManagerStore.setCombatTrigger({
+        items: this.combatItems,
+        soundscapeId: ""
+      });
+      ui.notifications.info(game.i18n.format("FAM.Notifications.Saved", {
+        name: game.i18n.localize("FAM.Automation.DefaultCombatTrigger")
+      }));
+      this.#dirty = false;
+      this.close({ skipDirtyCheck: true });
+      return;
+    }
+
     if (!this.selectedSceneId) {
       ui.notifications.warn(game.i18n.localize("FAM.Automation.SelectSceneRequired"));
       return;
@@ -363,6 +463,20 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
     if (this.activationIds.length === 0 && this.combatItems.length === 0) {
       ui.notifications.warn(game.i18n.localize("FAM.Automation.AddSoundscapeRequired"));
       return;
+    }
+
+    const targetExisting = AudioManagerStore.getTriggers().scenes?.[this.selectedSceneId];
+    const targetHasTriggers = Boolean(
+      targetExisting
+      && ((targetExisting.activation?.length ?? 0) > 0 || (targetExisting.combat?.items?.length ?? 0) > 0)
+    );
+    if (targetHasTriggers && this.selectedSceneId !== this.originalSceneId && this.selectedSceneId !== this.#loadedExistingSceneId) {
+      const targetName = game.scenes.get(this.selectedSceneId)?.name ?? "Scene";
+      const confirmed = await DialogV2.confirm({
+        window: { title: game.i18n.localize("FAM.Automation.OverwriteSceneTitle") },
+        content: `<p>${game.i18n.format("FAM.Automation.OverwriteSceneConfirm", { name: foundry.utils.escapeHTML(targetName) })}</p>`
+      });
+      if (!confirmed) return;
     }
 
     if (this.originalSceneId && this.originalSceneId !== this.selectedSceneId) {
@@ -376,7 +490,8 @@ export class SceneTriggerEditorApp extends HandlebarsApplicationMixin(Applicatio
 
     const sceneName = game.scenes.get(this.selectedSceneId)?.name ?? "Scene";
     ui.notifications.info(game.i18n.format("FAM.Notifications.Saved", { name: sceneName }));
-    this.close();
+    this.#dirty = false;
+    this.close({ skipDirtyCheck: true });
   }
 
   static #onCancel() {

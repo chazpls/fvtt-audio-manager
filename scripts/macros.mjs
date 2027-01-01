@@ -19,11 +19,16 @@ const TAB_MACRO_META = {
   automation: {
     labelKey: "FAM.Tabs.Automation",
     img: "icons/svg/clockwork.svg"
+  },
+  import: {
+    labelKey: "FAM.Tabs.Import",
+    img: "icons/svg/upgrade.svg"
   }
 };
 
 const SUBFOLDER_META = {
   tab: { name: "Panels", color: "#3b82f6" },
+  trackset: { name: "Tracklists", color: "#06b6d4" },
   soundscape: { name: "Soundscapes", color: "#22c55e" },
   stinger: { name: "SFX", color: "#f59e0b" }
 };
@@ -111,6 +116,16 @@ function buildMacroSpec(data) {
       name: `${game.i18n.localize("FAM.Title")}: ${tabLabel}`,
       img: meta.img,
       command: `game.modules.get("${MODULE_ID}")?.api?.open({ tab: ${JSON.stringify(data.tab)}, toggle: true });`
+    };
+  }
+
+  if (data.kind === "trackset") {
+    const ts = AudioManagerStore.getTrackSet(data.id);
+    if (!ts) return null;
+    return {
+      name: `${game.i18n.localize("FAM.Macros.TrackSetPrefix")}: ${ts.name}`,
+      img: "icons/svg/sound.svg",
+      command: `game.modules.get("${MODULE_ID}")?.api?.playTrackSet(${JSON.stringify(ts.id)});`
     };
   }
 

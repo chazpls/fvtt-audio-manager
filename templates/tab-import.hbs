@@ -1,0 +1,199 @@
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" role="tabpanel" data-group="primary" data-tab="import">
+  <div class="fam-import-layout">
+    <!-- Source Folder & Upload Bar -->
+    <div class="fam-import-source-bar">
+      <div class="fam-import-folder-wrap">
+        <i class="fa-regular fa-folder-open"></i>
+        <span class="fam-import-folder-path" title="{{importFolderPath}}">
+          {{#if importFolderPath}}{{importFolderPath}}{{else}}{{localize "FAM.Import.NoFolderSelected"}}{{/if}}
+        </span>
+      </div>
+      <button type="button" class="fam-btn fam-btn-secondary" data-action="browseImportFolder" {{#if importBusy}}disabled{{/if}}>
+        <i class="fa-solid fa-folder-open"></i> {{localize "FAM.Import.BrowseFolder"}}
+      </button>
+      <button type="button" class="fam-btn fam-btn-secondary" data-action="uploadImportFiles" {{#if importBusy}}disabled{{/if}}
+              title="{{localize 'FAM.Import.UploadHint'}}">
+        <i class="fa-solid fa-upload"></i> {{localize "FAM.Import.UploadFiles"}}
+      </button>
+      <input type="file" class="fam-hidden-file-input" name="importUploadInput" multiple accept="audio/*">
+    </div>
+
+    {{#if importSubfolders.length}}
+      <details class="fam-import-subfolders" {{#if importSubfoldersOpen}}open{{/if}}>
+        <summary class="fam-import-subfolders-summary">
+          <i class="fa-solid fa-folder-tree"></i>
+          <span>{{localize "FAM.Import.SubfoldersHeader"}} ({{importSubfolders.length}})</span>
+        </summary>
+        <div class="fam-import-subfolders-list">
+          <button type="button" class="fam-import-subfolder-chip {{#unless importSubfolderFilter}}is-active{{/unless}}"
+                  data-action="filterImportSubfolder" data-folder-path="">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>{{localize "FAM.Categories.All"}}</span>
+          </button>
+          {{#each importSubfolders as |sub|}}
+            <button type="button" class="fam-import-subfolder-chip {{#if sub.active}}is-active{{/if}}"
+                    data-action="filterImportSubfolder" data-folder-path="{{sub.path}}" title="{{sub.path}}">
+              <i class="fa-regular fa-folder"></i>
+              <span>{{sub.name}}</span>
+            </button>
+          {{/each}}
+        </div>
+      </details>
+    {{/if}}
+
+    <!-- Destination & Bulk Defaults Bar (shown once files are staged) -->
+    {{#if importFiles.length}}
+    <div class="fam-import-dest-bar">
+      <div class="fam-import-field">
+        <label for="fam-import-pl-mode">{{localize "FAM.Import.TargetPlaylist"}}</label>
+        <select id="fam-import-pl-mode" name="importPlaylistMode">
+          <option value="folder" {{#if isModeFolder}}selected{{/if}}>{{localize "FAM.Import.PlaylistMatchFolder"}}</option>
+          <option value="default" {{#if isModeDefault}}selected{{/if}}>{{localize "FAM.Import.PlaylistDefault"}}</option>
+          <option value="custom" {{#if isModeCustom}}selected{{/if}}>{{localize "FAM.Import.PlaylistCustom"}}</option>
+          {{#if existingPlaylists.length}}
+            <optgroup label="{{localize 'FAM.Import.PlaylistExistingGroup'}}">
+              {{#each existingPlaylists as |pl|}}
+                <option value="pl:{{pl.id}}" {{#if pl.selected}}selected{{/if}}>{{pl.name}}</option>
+              {{/each}}
+            </optgroup>
+          {{/if}}
+        </select>
+      </div>
+
+      {{#if isModeCustom}}
+        <div class="fam-import-field">
+          <label for="fam-import-custom-pl">{{localize "FAM.Import.CustomPlaylistName"}}</label>
+          <input id="fam-import-custom-pl" type="text" name="importCustomPlaylistName"
+                 value="{{importCustomPlaylistName}}" placeholder="{{localize 'FAM.Import.CustomPlaylistPlaceholder'}}">
+        </div>
+      {{/if}}
+
+      <div class="fam-import-field fam-import-field-sm">
+        <label for="fam-import-bulk-ch">{{localize "FAM.Import.DefaultChannel"}}</label>
+        <select id="fam-import-bulk-ch" name="importBulkChannel">
+          <option value="music" {{#if isChannelMusic}}selected{{/if}}>{{localize "FAM.Stingers.ChannelMusic"}}</option>
+          <option value="environment" {{#if isChannelEnvironment}}selected{{/if}}>{{localize "FAM.Stingers.ChannelEnvironment"}}</option>
+          <option value="interface" {{#if isChannelInterface}}selected{{/if}}>{{localize "FAM.Stingers.ChannelInterface"}}</option>
+        </select>
+      </div>
+
+      <div class="fam-import-field">
+        <label for="fam-import-board-mode">{{localize "FAM.Import.AlsoAddToBoard"}}</label>
+        <select id="fam-import-board-mode" name="importBoardMode">
+          <option value="none" {{#if isBoardNone}}selected{{/if}}>{{localize "FAM.Import.BoardNone"}}</option>
+          <option value="oneSet" {{#if isBoardOneSet}}selected{{/if}}>{{localize "FAM.Import.BoardOneSet"}}</option>
+          <option value="eachTrack" {{#if isBoardEachTrack}}selected{{/if}}>{{localize "FAM.Import.BoardEachTrack"}}</option>
+        </select>
+      </div>
+
+      {{#unless isBoardNone}}
+        <div class="fam-import-field fam-import-field-sm">
+          <label for="fam-import-board-cat">{{localize "FAM.Editor.Category"}}</label>
+          <select id="fam-import-board-cat" name="importBoardCategoryId">
+            {{#each boardCategories as |cat|}}
+              <option value="{{cat.id}}" {{#if cat.selected}}selected{{/if}}>{{cat.name}}</option>
+            {{/each}}
+          </select>
+        </div>
+      {{/unless}}
+    </div>
+    {{/if}}
+
+    <!-- Staging Table -->
+    {{#if importTruncated}}
+      <p class="fam-hint fam-hint-warn">
+        <i class="fa-solid fa-triangle-exclamation"></i> {{localize "FAM.Import.TruncatedWarning"}}
+      </p>
+    {{/if}}
+
+    {{#if importFiles.length}}
+      <div class="fam-import-table-header">
+        <label class="fam-checkbox-label">
+          <input type="checkbox" name="importSelectAll" {{#if allSelected}}checked{{/if}}>
+          <span>{{selectedSummary}}</span>
+        </label>
+        <div class="fam-import-header-actions">
+          {{#if importBusy}}
+            <span class="fam-hint" aria-live="polite"><i class="fa-solid fa-spinner fa-spin"></i> {{importStatusLabel}}</span>
+          {{/if}}
+          <button type="button" class="fam-btn fam-btn-secondary fam-btn-xs" data-action="rescanImportFolder" {{#if importBusy}}disabled{{/if}}>
+            <i class="fa-solid fa-rotate"></i> {{localize "FAM.Import.Rescan"}}
+          </button>
+          <button type="button" class="fam-btn fam-btn-primary" data-action="runImport" {{#unless canImport}}disabled{{/unless}}>
+            <i class="fa-solid fa-file-import"></i> {{importButtonLabel}}
+          </button>
+        </div>
+      </div>
+
+      <div class="fam-scroll-area fam-import-list">
+        {{#each importFiles as |file|}}
+          <div class="fam-import-row {{#unless file.selected}}is-deselected{{/unless}} {{#if file.alreadyImported}}is-already-imported{{/if}}">
+            <input type="checkbox" class="fam-import-row-check" data-index="{{file.index}}"
+                   aria-label="{{file.name}}" {{#if file.selected}}checked{{/if}} {{#if file.alreadyImported}}disabled{{/if}}>
+
+            <button type="button" class="fam-icon-btn {{#if file.isPreviewing}}is-previewing{{/if}}"
+                    data-action="previewImportFile" data-index="{{file.index}}"
+                    title="{{#if file.isPreviewing}}{{localize 'FAM.Editor.StopPreview'}}{{else}}{{localize 'FAM.Editor.Preview'}}{{/if}}"
+                    aria-label="{{localize 'FAM.Editor.Preview'}}: {{file.name}}">
+              <i class="fa-solid {{#if file.isPreviewing}}fa-stop{{else}}fa-play{{/if}}"></i>
+            </button>
+
+            <div class="fam-import-name-col">
+              <input type="text" class="fam-import-name-input" data-index="{{file.index}}" value="{{file.name}}" aria-label="{{localize 'FAM.Editor.Name'}}">
+              <span class="fam-import-file-sub" title="{{file.path}}">
+                {{#if file.folderName}}<i class="fa-regular fa-folder"></i> {{file.folderName}} / {{/if}}{{file.filename}}
+              </span>
+            </div>
+
+            <span class="fam-import-status-slot">
+              {{#if file.alreadyImported}}
+                <span class="fam-badge fam-badge-pl" title="{{localize 'FAM.Import.AlreadyImportedHint'}}">{{localize "FAM.Import.AlreadyImported"}}</span>
+              {{else if ../isModeFolder}}
+                <span class="fam-badge fam-badge-ts fam-import-pl-badge" title="{{localize 'FAM.Import.TargetPlaylist'}}">
+                  <i class="fa-solid fa-list-music"></i> {{file.targetPlaylistName}}
+                </span>
+              {{/if}}
+            </span>
+
+            <select class="fam-import-channel-select" data-index="{{file.index}}" aria-label="{{localize 'FAM.Import.DefaultChannel'}}">
+              <option value="music" {{#if file.isMusic}}selected{{/if}}>{{localize "FAM.Stingers.ChannelMusic"}}</option>
+              <option value="environment" {{#if file.isEnvironment}}selected{{/if}}>{{localize "FAM.Stingers.ChannelEnvironment"}}</option>
+              <option value="interface" {{#if file.isInterface}}selected{{/if}}>{{localize "FAM.Stingers.ChannelInterface"}}</option>
+            </select>
+          </div>
+        {{/each}}
+      </div>
+    {{else}}
+      <div class="fam-empty-state">
+        {{#if importBusy}}
+          <i class="fa-solid fa-spinner fa-spin"></i>
+          <p aria-live="polite">{{importStatusLabel}}</p>
+        {{else}}
+          <i class="fa-solid fa-file-audio"></i>
+          {{#if importSubfolderFilter}}
+            <p>{{localize "FAM.Import.NoAudioInSubfolder"}}</p>
+            <div class="fam-import-empty-actions">
+              <button type="button" class="fam-btn fam-btn-secondary" data-action="filterImportSubfolder" data-folder-path="">
+                <i class="fa-solid fa-layer-group"></i> {{localize "FAM.Import.ShowAllSubfolders"}}
+              </button>
+            </div>
+          {{else}}
+            {{#if importFolderPath}}
+              <p>{{localize "FAM.Import.NoAudioFound"}}</p>
+            {{else}}
+              <p>{{localize "FAM.Import.EmptyPrompt"}}</p>
+            {{/if}}
+            <div class="fam-import-empty-actions">
+              <button type="button" class="fam-btn fam-btn-primary" data-action="browseImportFolder">
+                <i class="fa-solid fa-folder-open"></i> {{localize "FAM.Import.BrowseFolder"}}
+              </button>
+              <button type="button" class="fam-btn fam-btn-secondary" data-action="uploadImportFiles">
+                <i class="fa-solid fa-upload"></i> {{localize "FAM.Import.UploadFiles"}}
+              </button>
+            </div>
+          {{/if}}
+        {{/if}}
+      </div>
+    {{/if}}
+  </div>
+</section>

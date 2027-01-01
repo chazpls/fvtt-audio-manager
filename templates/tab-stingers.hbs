@@ -1,44 +1,97 @@
-<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="stingers">
-  <div class="fam-stinger-split">
-    <!-- Left: Searchable Audio Library (click + to create a stinger directly) -->
-    <aside class="fam-stinger-library">
-      <header class="fam-col-header">
-        <h4><i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.LibraryHeader"}}</h4>
-        <input type="search" class="fam-stinger-lib-search" name="stingerLibrarySearch" value="{{stingerLibrarySearch}}"
-               placeholder="{{localize 'FAM.Editor.LibrarySearch'}}" autocomplete="off">
-      </header>
-      <div class="fam-col-scroll">
-        {{#each libraryPlaylists as |pl|}}
-          <div class="fam-lib-playlist">
-            <div class="fam-lib-playlist-header">
-              <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
-            </div>
-            <ul class="fam-lib-sounds">
-              {{#each pl.sounds as |snd|}}
-                <li class="fam-lib-sound">
-                  <span class="fam-lib-sound-name" title="{{snd.name}}">{{snd.name}}</span>
-                  <button type="button" class="fam-icon-btn" data-action="createStingerFromTrack"
-                          data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
-                          title="{{localize 'FAM.Stingers.Add'}}">
-                    <i class="fa-solid fa-plus"></i>
-                  </button>
-                </li>
-              {{/each}}
-            </ul>
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" role="tabpanel" data-group="primary" data-tab="stingers">
+  <div class="fam-stinger-split {{#unless stingerLibraryOpen}}is-library-collapsed{{/unless}}">
+    {{#if stingerLibraryOpen}}
+      <!-- Left: Collapsible Searchable Audio Library (click + to create a stinger directly) -->
+      <aside class="fam-stinger-library">
+        <header class="fam-col-header">
+          <div class="fam-col-header-row">
+            <h4><i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.LibraryHeader"}}</h4>
+            <button type="button" class="fam-icon-btn" data-action="toggleStingerLibrary"
+                    title="{{localize 'FAM.Common.Close'}}" aria-label="{{localize 'FAM.Common.Close'}}">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
           </div>
-        {{/each}}
-      </div>
-    </aside>
+          <input type="search" class="fam-stinger-lib-search" name="stingerLibrarySearch" value="{{stingerLibrarySearch}}"
+                 placeholder="{{localize 'FAM.Editor.LibrarySearch'}}" aria-label="{{localize 'FAM.Editor.LibrarySearch'}}" autocomplete="off">
+          <label class="fam-checkbox-label fam-lib-filter-check" title="{{localize 'FAM.Stingers.ShortOnlyHint'}}">
+            <input type="checkbox" name="stingerShortOnly" {{#if stingerShortOnly}}checked{{/if}}>
+            <span>{{localize "FAM.Stingers.ShortOnly"}}</span>
+          </label>
+        </header>
+        <div class="fam-col-scroll">
+          {{#if libraryPlaylists.length}}
+            {{#each libraryPlaylists as |pl|}}
+              <details class="fam-lib-playlist" data-playlist-id="{{pl.id}}" {{#if pl.isOpen}}open{{/if}}>
+                <summary class="fam-lib-playlist-header" title="{{#if pl.folderPath}}{{pl.folderPath}} / {{/if}}{{pl.name}}">
+                  <span class="fam-lib-playlist-title">
+                    {{#if pl.folderLabel}}
+                      <span class="fam-lib-folder"><i class="fa-regular fa-folder"></i> {{pl.folderLabel}}</span>
+                    {{/if}}
+                    <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
+                  </span>
+                  <span class="fam-lib-count">{{pl.sounds.length}}</span>
+                </summary>
+                <ul class="fam-lib-sounds">
+                  {{#each pl.sounds as |snd|}}
+                    <li class="fam-lib-sound">
+                      <span class="fam-lib-sound-name" title="{{snd.name}}">{{snd.name}}</span>
+                      <span class="fam-lib-sound-right">
+                        {{#if snd.durationLabel}}<span class="fam-lib-dur">{{snd.durationLabel}}</span>{{/if}}
+                        <button type="button" class="fam-icon-btn {{#if snd.isPreviewing}}is-previewing{{/if}}"
+                                data-action="previewLibraryTrack" data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                title="{{#if snd.isPreviewing}}{{localize 'FAM.Editor.StopPreview'}}{{else}}{{localize 'FAM.Editor.Preview'}}{{/if}}"
+                                aria-label="{{localize 'FAM.Editor.Preview'}}: {{snd.name}}">
+                          <i class="fa-solid {{#if snd.isPreviewing}}fa-stop{{else}}fa-play{{/if}}"></i>
+                        </button>
+                        {{#if snd.isAdded}}
+                          <span class="fam-sc-added-check" title="{{localize 'FAM.Editor.AlreadyAdded'}}">
+                            <i class="fa-solid fa-check"></i>
+                          </span>
+                        {{else}}
+                          <button type="button" class="fam-icon-btn" data-action="createStingerFromTrack"
+                                  data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                  title="{{localize 'FAM.Stingers.QuickAddTrackTitle'}}" aria-label="{{localize 'FAM.Stingers.Add'}}: {{snd.name}}">
+                            <i class="fa-solid fa-plus"></i>
+                          </button>
+                        {{/if}}
+                      </span>
+                    </li>
+                  {{/each}}
+                </ul>
+              </details>
+            {{/each}}
+          {{else}}
+            <div class="fam-empty-state fam-empty-xs">
+              <p>{{#if hasLibraryPlaylists}}{{localize "FAM.Common.LibraryNoMatches"}}{{else}}{{localize "FAM.Common.LibraryEmpty"}}{{/if}}</p>
+            </div>
+          {{/if}}
+        </div>
+      </aside>
+    {{/if}}
 
     <!-- Right: Stingers Soundboard -->
     <div class="fam-stinger-board">
       <div class="fam-toolbar">
+        <button type="button" class="fam-btn fam-btn-secondary {{#if stingerLibraryOpen}}is-toggled{{/if}}"
+                data-action="toggleStingerLibrary" aria-expanded="{{#if stingerLibraryOpen}}true{{else}}false{{/if}}">
+          <i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.QuickAddLibrary"}}
+        </button>
         <div class="fam-search-wrap">
           <i class="fa-solid fa-magnifying-glass"></i>
           <input type="search" class="fam-search" name="stingerSearch" value="{{stingerSearchQuery}}"
-                 placeholder="{{localize 'FAM.Soundscapes.SearchPlaceholder'}}" autocomplete="off">
+                 placeholder="{{localize 'FAM.Soundscapes.SearchPlaceholder'}}" aria-label="{{localize 'FAM.Soundscapes.SearchPlaceholder'}}" autocomplete="off">
         </div>
-        <button type="button" class="fam-btn fam-btn-secondary" data-action="createStinger">
+        <button type="button" class="fam-btn fam-btn-secondary {{#if editMode}}is-toggled{{/if}}"
+                data-action="toggleEditMode"
+                title="{{#if editMode}}{{localize 'FAM.Common.LockBoardTitle'}}{{else}}{{localize 'FAM.Common.UnlockBoardTitle'}}{{/if}}"
+                aria-pressed="{{#if editMode}}true{{else}}false{{/if}}">
+          <i class="fa-solid {{#if editMode}}fa-lock-open{{else}}fa-lock{{/if}}"></i>
+          {{#if editMode}}{{localize "FAM.Common.Editing"}}{{else}}{{localize "FAM.Common.Edit"}}{{/if}}
+        </button>
+        <button type="button" class="fam-btn fam-btn-secondary" data-action="manageCategories">
+          <i class="fa-solid fa-folder-gear"></i> {{localize "FAM.Categories.Manage"}}
+        </button>
+        <button type="button" class="fam-btn fam-btn-primary" data-action="createStinger">
           <i class="fa-solid fa-bolt"></i> {{localize "FAM.Stingers.Add"}}
         </button>
       </div>
@@ -61,21 +114,66 @@
         {{#if stingers.length}}
           <div class="fam-stinger-grid">
             {{#each stingers as |st|}}
-              <div class="fam-stinger-tile" draggable="true" style="--fam-stinger-color: {{st.color}};" data-stinger-id="{{st.id}}">
-                <button type="button" class="fam-stinger-trigger" data-action="playStinger" data-stinger-id="{{st.id}}">
+              <div class="fam-stinger-tile {{#if st.isPlaying}}is-playing{{/if}} {{#if st.isPending}}is-pending{{/if}} {{#if st.hasMissing}}is-missing{{/if}}"
+                   draggable="true" style="--fam-stinger-color: {{st.color}};" data-stinger-id="{{st.id}}">
+                <button type="button" class="fam-stinger-trigger" data-action="playStinger" data-stinger-id="{{st.id}}"
+                        title="{{#if (or st.isPlaying st.isPending)}}{{localize 'FAM.Stingers.StopHint'}}{{else}}{{localize 'FAM.Stingers.Fire'}}{{/if}}">
                   <i class="{{st.icon}} fam-stinger-icon"></i>
                   <span class="fam-stinger-name">{{st.name}}</span>
                   <span class="fam-stinger-meta">{{st.metaLabel}}</span>
+                  {{#if st.isPlaying}}
+                    <span class="fam-badge fam-badge-playing fam-stinger-status">
+                      <i class="fa-solid fa-waveform-lines"></i>
+                      <span class="fam-play-label"
+                            data-label-default="{{localize 'FAM.Stingers.Playing'}}"
+                            data-label-shift="{{localize 'FAM.Stingers.PlayAgain'}}">{{localize "FAM.Stingers.Playing"}}</span>
+                    </span>
+                  {{else if st.isPending}}
+                    <span class="fam-badge fam-badge-warn fam-stinger-status">
+                      <i class="fa-regular fa-clock"></i> {{localize "FAM.Stingers.Queued"}}
+                    </span>
+                  {{else if st.hasMissing}}
+                    <span class="fam-badge fam-badge-warn fam-stinger-status" title="{{localize 'FAM.Stingers.MissingTrack'}}">
+                      <i class="fa-solid fa-triangle-exclamation"></i> {{localize "FAM.Common.Missing"}}
+                    </span>
+                  {{/if}}
                 </button>
+                {{#if ../showStingerTags}}
+                  {{#if st.tags.length}}
+                    <div class="fam-tag-row fam-stinger-tag-row">
+                      {{#each st.tags as |tag|}}
+                        <button type="button" class="fam-tag fam-tag-filter-btn" data-action="filterStingerByTag" data-tag="{{tag}}"
+                                title="{{localize 'FAM.Soundscapes.FilterByTag' tag=tag}}">#{{tag}}</button>
+                      {{/each}}
+                    </div>
+                  {{/if}}
+                {{/if}}
                 <div class="fam-stinger-controls">
-                  <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Stingers.Edit'}}"
-                          data-action="editStinger" data-stinger-id="{{st.id}}">
-                    <i class="fa-solid fa-pen"></i>
-                  </button>
-                  <button type="button" class="fam-icon-btn fam-danger" title="Delete"
-                          data-action="deleteStinger" data-stinger-id="{{st.id}}">
-                    <i class="fa-solid fa-trash"></i>
-                  </button>
+                  <span class="fam-stinger-controls-left">
+                    <span class="fam-drag-handle"
+                          title="{{localize 'FAM.Macros.DragStingerHint'}}">
+                      <i class="fa-solid fa-grip-vertical"></i>
+                    </span>
+                    {{#if st.categoryIcon}}
+                      <span class="fam-stinger-cat-icon" style="color: {{st.categoryColor}};" title="{{st.categoryName}}">
+                        <i class="{{st.categoryIcon}}"></i>
+                      </span>
+                    {{/if}}
+                  </span>
+                  {{#if ../editMode}}
+                    <div class="fam-stinger-control-btns">
+                      <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Stingers.Edit'}}"
+                              aria-label="{{localize 'FAM.Stingers.Edit'}}: {{st.name}}"
+                              data-action="editStinger" data-stinger-id="{{st.id}}">
+                        <i class="fa-solid fa-pen"></i>
+                      </button>
+                      <button type="button" class="fam-icon-btn fam-danger" title="{{localize 'FAM.Stingers.DeleteTitle'}}"
+                              aria-label="{{localize 'FAM.Stingers.DeleteTitle'}}: {{st.name}}"
+                              data-action="deleteStinger" data-stinger-id="{{st.id}}">
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    </div>
+                  {{/if}}
                 </div>
               </div>
             {{/each}}
@@ -84,6 +182,17 @@
           <div class="fam-empty-state">
             <i class="fa-solid fa-bolt"></i>
             <p>{{#if hasAnyStingers}}{{localize "FAM.Stingers.NoMatches"}}{{else}}{{localize "FAM.Stingers.Empty"}}{{/if}}</p>
+            {{#if hasActiveFilters}}
+              <button type="button" class="fam-btn fam-btn-secondary" data-action="clearStingerFilters">
+                <i class="fa-solid fa-filter-circle-xmark"></i> {{localize "FAM.Common.ClearFilters"}}
+              </button>
+            {{else unless hasAnyStingers}}
+              {{#unless stingerLibraryOpen}}
+                <button type="button" class="fam-btn fam-btn-secondary" data-action="toggleStingerLibrary">
+                  <i class="fa-solid fa-book-open"></i> {{localize "FAM.Stingers.OpenQuickAdd"}}
+                </button>
+              {{/unless}}
+            {{/if}}
           </div>
         {{/if}}
       </div>

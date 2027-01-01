@@ -1,4 +1,4 @@
-<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" data-group="primary" data-tab="automation">
+<section class="fam-tab-pane tab {{#if tab.active}}active{{/if}}" role="tabpanel" data-group="primary" data-tab="automation">
   <div class="fam-scroll-area fam-automation-layout">
     <fieldset class="fam-fieldset">
       <legend><i class="fa-solid fa-swords"></i> {{localize "FAM.Automation.CombatHeader"}}</legend>
@@ -10,27 +10,33 @@
         </label>
       </div>
 
-      <div class="fam-form-row">
-        <label for="fam-combat-soundscape">{{localize "FAM.Automation.CombatSoundscape"}}</label>
-        <select id="fam-combat-soundscape" name="combatSoundscapeId">
-          <option value="">{{localize "FAM.Automation.None"}}</option>
-          {{#each allSoundscapes as |sc|}}
-            <option value="{{sc.id}}" {{#if sc.isCombatSelected}}selected{{/if}}>{{sc.name}}</option>
-          {{/each}}
-        </select>
+      <div class="fam-scene-row {{#unless combat.enabled}}is-dimmed{{/unless}}">
+        <div class="fam-scene-sc-pills">
+          {{#if combat.items.length}}
+            {{#each combat.items as |sc|}}
+              <span class="fam-scene-sc-pill is-combat" title="{{sc.modeTitle}}">
+                <i class="fa-solid fa-swords"></i> {{sc.modePrefix}}{{sc.name}}
+              </span>
+            {{/each}}
+          {{else}}
+            <span class="fam-hint">{{localize "FAM.Automation.DefaultCombatNotSet"}}</span>
+          {{/if}}
+        </div>
+
+        <button type="button" class="fam-btn fam-btn-secondary" data-action="editDefaultCombatTrigger">
+          <i class="fa-solid fa-swords"></i> {{localize "FAM.Automation.ConfigureDefaultCombat"}}
+        </button>
       </div>
 
-      <div class="fam-form-row">
-        <label for="fam-combat-mode">{{localize "FAM.Automation.CombatMode"}}</label>
-        <select id="fam-combat-mode" name="combatMode">
-          <option value="override" {{#if combat.isOverride}}selected{{/if}}>{{localize "FAM.Automation.ModeOverride"}}</option>
-          <option value="layer" {{#if combat.isLayer}}selected{{/if}}>{{localize "FAM.Automation.ModeLayer"}}</option>
-        </select>
-      </div>
+      {{#if combat.enabledWithoutSoundscape}}
+        <p class="fam-hint fam-hint-warn">
+          <i class="fa-solid fa-circle-info"></i> {{localize "FAM.Automation.CombatNoneHint"}}
+        </p>
+      {{/if}}
 
-      <div class="fam-form-row">
+      <div class="fam-form-row {{#unless combat.enabled}}is-dimmed{{/unless}}">
         <label class="fam-checkbox-label">
-          <input type="checkbox" name="combatRestoreOnEnd" {{#if combat.restoreOnEnd}}checked{{/if}}>
+          <input type="checkbox" name="combatRestoreOnEnd" {{#if combat.restoreOnEnd}}checked{{/if}} {{#unless combat.enabled}}disabled{{/unless}}>
           <span>{{localize "FAM.Automation.CombatRestore"}}</span>
         </label>
       </div>
@@ -50,29 +56,34 @@
           {{#each configuredScenes as |scene|}}
             <div class="fam-scene-row {{#if scene.active}}is-active-scene{{/if}}">
               <span class="fam-scene-name">
-                {{#if scene.active}}<i class="fa-solid fa-bullseye" title="Active Scene"></i>{{/if}}
+                {{#if scene.active}}<i class="fa-solid fa-bullseye" title="{{localize 'FAM.Automation.ActiveScene'}}"></i>{{/if}}
                 {{scene.name}}
               </span>
 
               <div class="fam-scene-sc-pills">
                 {{#each scene.soundscapes as |sc|}}
-                  <span class="fam-scene-sc-pill {{#if sc.isPrimary}}is-primary{{else}}is-layer{{/if}}">
-                    {{#unless sc.isPrimary}}+ {{/unless}}{{sc.name}}
+                  <span class="fam-scene-sc-pill is-activation" style="--fam-cat-color: {{sc.categoryColor}};">
+                    <i class="{{sc.categoryIcon}}"></i> {{sc.name}}
                   </span>
                 {{/each}}
+                {{#if (and scene.soundscapes.length scene.combatSoundscapes.length)}}
+                  <span class="fam-scene-pills-sep" aria-hidden="true"></span>
+                {{/if}}
                 {{#each scene.combatSoundscapes as |sc|}}
                   <span class="fam-scene-sc-pill is-combat" title="{{sc.modeTitle}}">
-                    <i class="fa-solid fa-swords"></i> {{#if sc.isLayer}}+ {{/if}}{{sc.name}}
+                    <i class="fa-solid fa-swords"></i> {{sc.modePrefix}}{{sc.name}}
                   </span>
                 {{/each}}
               </div>
 
               <div class="fam-scene-row-controls">
                 <button type="button" class="fam-icon-btn" title="{{localize 'FAM.Automation.EditSceneTrigger'}}"
+                        aria-label="{{localize 'FAM.Automation.EditSceneTrigger'}}: {{scene.name}}"
                         data-action="editSceneTrigger" data-scene-id="{{scene.id}}">
                   <i class="fa-solid fa-pen"></i>
                 </button>
-                <button type="button" class="fam-icon-btn fam-danger" title="Remove Trigger"
+                <button type="button" class="fam-icon-btn fam-danger" title="{{localize 'FAM.Automation.RemoveTriggerTitle'}}"
+                        aria-label="{{localize 'FAM.Automation.RemoveTriggerTitle'}}: {{scene.name}}"
                         data-action="removeSceneTrigger" data-scene-id="{{scene.id}}">
                   <i class="fa-solid fa-trash"></i>
                 </button>

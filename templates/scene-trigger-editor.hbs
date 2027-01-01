@@ -1,7 +1,8 @@
 <div class="fam-editor-root">
-  <div class="fam-editor-columns fam-editor-columns-3">
+  <div class="fam-editor-columns {{#unless isGlobalCombat}}fam-editor-columns-3{{/unless}}">
+    {{#unless isGlobalCombat}}
     <!-- Left: Searchable & Filterable Scene Library -->
-    <section class="fam-editor-col">
+    <section class="fam-editor-col fam-col-scenes">
       <header class="fam-col-header">
         <h4><i class="fa-solid fa-map"></i> {{localize "FAM.Automation.SceneLibraryHeader"}}</h4>
         <input type="search" class="fam-lib-search" name="sceneSearch" value="{{sceneSearch}}"
@@ -16,21 +17,24 @@
         {{#if scenes.length}}
           <ul class="fam-scene-lib-list">
             {{#each scenes as |scene|}}
-              <li class="fam-scene-lib-item {{#if scene.selected}}is-selected{{/if}}"
-                  data-action="selectScene" data-scene-id="{{scene.id}}">
-                <span class="fam-scene-lib-name" title="{{scene.name}}">
-                  {{#if scene.active}}
-                    <i class="fa-solid fa-bullseye fam-scene-active-icon" title="Active Scene"></i>
-                  {{else if scene.navigation}}
-                    <i class="fa-solid fa-compass fam-scene-nav-icon" title="Shown in Navigation"></i>
-                  {{else}}
-                    <i class="fa-regular fa-map fam-scene-muted-icon"></i>
+              <li class="fam-scene-lib-item {{#if scene.selected}}is-selected{{/if}}">
+                <button type="button" class="fam-scene-lib-btn"
+                        data-action="selectScene" data-scene-id="{{scene.id}}"
+                        aria-current="{{#if scene.selected}}true{{else}}false{{/if}}">
+                  <span class="fam-scene-lib-name" title="{{scene.name}}">
+                    {{#if scene.active}}
+                      <i class="fa-solid fa-bullseye fam-scene-active-icon" title="{{localize 'FAM.Automation.ActiveScene'}}"></i>
+                    {{else if scene.navigation}}
+                      <i class="fa-solid fa-compass fam-scene-nav-icon" title="{{localize 'FAM.Automation.ShownInNav'}}"></i>
+                    {{else}}
+                      <i class="fa-regular fa-map fam-scene-muted-icon"></i>
+                    {{/if}}
+                    {{scene.name}}
+                  </span>
+                  {{#if scene.hasTrigger}}
+                    <span class="fam-badge fam-badge-pl" title="{{localize 'FAM.Automation.AlreadyHasTrigger'}}">{{localize "FAM.Automation.Set"}}</span>
                   {{/if}}
-                  {{scene.name}}
-                </span>
-                {{#if scene.hasTrigger}}
-                  <span class="fam-badge fam-badge-pl" title="Already has a trigger">Set</span>
-                {{/if}}
+                </button>
               </li>
             {{/each}}
           </ul>
@@ -41,13 +45,127 @@
         {{/if}}
       </div>
     </section>
+    {{/unless}}
 
-    <!-- Center: Split Drop Zones (Scene Activation + Per-Scene Combat Start) -->
-    <div class="fam-center-split">
+    <!-- Middle (or Left in Default Combat mode): Searchable Track Sets Library -->
+    <section class="fam-editor-col fam-col-tracksets">
+      <header class="fam-col-header">
+        <h4><i class="fa-solid fa-sliders"></i> {{localize "FAM.Editor.TrackSetsLibraryHeader"}}</h4>
+        <input type="search" class="fam-lib-search" name="soundscapeSearch" value="{{soundscapeSearch}}"
+               placeholder="{{localize 'FAM.Editor.TrackSetsLibrarySearch'}}" autocomplete="off">
+        <div class="fam-category-bar fam-category-bar-sm">
+          <button type="button" class="fam-pill fam-pill-xs {{#unless selectedTrackSetCategory}}active{{/unless}}"
+                  data-action="selectTrackSetCategory" data-category-id="">
+            {{localize "FAM.Categories.All"}}
+          </button>
+          {{#each trackSetCategories as |cat|}}
+            <button type="button" class="fam-pill fam-pill-xs {{#if cat.active}}active{{/if}}"
+                    style="--fam-cat-color: {{cat.color}};"
+                    data-action="selectTrackSetCategory" data-category-id="{{cat.id}}" title="{{cat.name}}">
+              <i class="{{cat.icon}}"></i> {{cat.name}}
+            </button>
+          {{/each}}
+        </div>
+      </header>
+
+      <div class="fam-col-scroll">
+        {{#if librarySoundscapes.length}}
+          <ul class="fam-scene-lib-list">
+            {{#each librarySoundscapes as |sc|}}
+              <li class="fam-sc-lib-item" draggable="true" data-soundscape-id="{{sc.id}}">
+                <span class="fam-scene-lib-name" title="{{sc.name}}">
+                  <i class="{{sc.categoryIcon}}" style="color: {{sc.categoryColor}};"></i>
+                  {{sc.name}}
+                </span>
+                <div class="fam-sc-lib-actions">
+                  {{#unless ../isGlobalCombat}}
+                    {{#if sc.inActivation}}
+                      <span class="fam-sc-added-check" title="{{localize 'FAM.Automation.SceneActivationZone'}}"><i class="fa-solid fa-check"></i></span>
+                    {{else}}
+                      <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary" data-action="addSoundscape"
+                              data-zone="activation" data-soundscape-id="{{sc.id}}"
+                              {{#unless ../hasSelectedScene}}disabled{{/unless}}
+                              title="{{localize 'FAM.Automation.AddToActivationTitle'}}">
+                        + {{localize "FAM.Automation.AddToActivation"}}
+                      </button>
+                    {{/if}}
+                  {{/unless}}
+                  {{#if sc.inCombat}}
+                    <span class="fam-sc-added-check" title="{{localize 'FAM.Automation.CombatStartZone'}}"><i class="fa-solid fa-check"></i></span>
+                  {{else}}
+                    <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary" data-action="addSoundscape"
+                            data-zone="combat" data-soundscape-id="{{sc.id}}"
+                            {{#unless ../canAddToCombat}}disabled{{/unless}}
+                            title="{{localize 'FAM.Automation.AddToCombatTitle'}}">
+                      + {{localize "FAM.Automation.AddToCombat"}}
+                    </button>
+                  {{/if}}
+                </div>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          <div class="fam-empty-state fam-empty-sm">
+            <p>{{#if hasAnyTrackSets}}{{localize "FAM.TrackSets.NoMatches"}}{{else}}{{localize "FAM.TrackSets.Empty"}}{{/if}}</p>
+          </div>
+        {{/if}}
+      </div>
+    </section>
+
+    <!-- Right: Configured Triggers -->
+    {{#if isGlobalCombat}}
+      <!-- Single Full-Height Combat Start Drop Zone -->
+      <section class="fam-editor-col fam-sc-dropzone" data-zone="combat">
+        <header class="fam-col-header">
+          <div class="fam-col-header-row">
+            <h4><i class="fa-solid fa-swords"></i> {{localize "FAM.Automation.DefaultCombatStartZone"}}</h4>
+          </div>
+          <small class="fam-zone-hint">{{localize "FAM.Automation.ClickBadgeToCycle"}}</small>
+        </header>
+
+        <div class="fam-col-scroll">
+          {{#if combatSoundscapes.length}}
+            <ul class="fam-selected-list">
+              {{#each combatSoundscapes as |sc|}}
+                <li class="fam-selected-item fam-ts-track-row" style="border-left: 3px solid {{sc.categoryColor}};">
+                  <div class="fam-selected-top">
+                    <select class="fam-combat-mode-select" data-soundscape-id="{{sc.id}}"
+                            aria-label="{{localize 'FAM.Automation.CombatMode'}}: {{sc.name}}"
+                            title="{{sc.modeTitle}}">
+                      <option value="replacePrimary" {{#if sc.isReplacePrimary}}selected{{/if}}>{{localize "FAM.Automation.CombatModeReplacePrimary"}}</option>
+                      <option value="replaceAll" {{#if sc.isReplaceAll}}selected{{/if}}>{{localize "FAM.Automation.CombatModeReplaceAll"}}</option>
+                      <option value="layer" {{#if sc.isLayer}}selected{{/if}}>{{localize "FAM.Soundscapes.Layer"}}</option>
+                    </select>
+                    <span class="fam-selected-label" title="{{sc.name}}">{{sc.name}}</span>
+                  </div>
+                  <div class="fam-ts-track-actions">
+                    <button type="button" class="fam-icon-btn fam-danger"
+                            data-action="removeSoundscape" data-zone="combat" data-soundscape-id="{{sc.id}}"
+                            title="{{localize 'FAM.Common.Remove'}}" aria-label="{{localize 'FAM.Common.Remove'}}">
+                      <i class="fa-solid fa-xmark"></i>
+                    </button>
+                  </div>
+                </li>
+              {{/each}}
+            </ul>
+          {{else}}
+            <div class="fam-empty-state fam-empty-sm">
+              <p>{{localize "FAM.Automation.DefaultCombatEmpty"}}</p>
+            </div>
+          {{/if}}
+        </div>
+      </section>
+    {{else}}
+    <div class="fam-center-split {{#unless hasSelectedScene}}is-dimmed{{/unless}}">
+      {{#unless hasSelectedScene}}
+        <div class="fam-select-scene-banner">
+          <i class="fa-solid fa-arrow-left"></i> {{localize "FAM.Automation.SelectScenePrompt"}}
+        </div>
+      {{/unless}}
+
       <!-- Top: Scene Activation Drop Zone -->
-      <section class="fam-editor-col fam-sc-dropzone {{#if activeZoneIsActivation}}is-active-zone{{/if}}"
-               data-zone="activation">
-        <header class="fam-col-header fam-zone-header" data-action="selectZone" data-zone="activation">
+      <section class="fam-editor-col fam-sc-dropzone" data-zone="activation">
+        <header class="fam-col-header">
           <div class="fam-col-header-row">
             <h4>
               <i class="fa-solid fa-layer-group"></i>
@@ -55,6 +173,7 @@
               {{#if selectedSceneName}}<small class="fam-zone-scene-name">— {{selectedSceneName}}</small>{{/if}}
             </h4>
           </div>
+          <small class="fam-zone-hint">{{localize "FAM.Automation.SceneActivationHint"}}</small>
         </header>
 
         <div class="fam-col-scroll">
@@ -63,24 +182,17 @@
               {{#each activationSoundscapes as |sc|}}
                 <li class="fam-selected-item fam-ts-track-row" style="border-left: 3px solid {{sc.categoryColor}};">
                   <div class="fam-selected-top">
-                    <span class="fam-badge {{#if sc.isPrimary}}fam-badge-tr{{else}}fam-badge-ts{{/if}}">
-                      {{#if sc.isPrimary}}{{localize "FAM.Automation.Primary"}}{{else}}{{localize "FAM.Soundscapes.Layer"}}{{/if}}
-                    </span>
+                    {{#if sc.categoryName}}
+                      <span class="fam-badge fam-badge-ts">{{sc.categoryName}}</span>
+                    {{else}}
+                      <span class="fam-badge fam-badge-tr">{{localize "FAM.Editor.TrackSet"}}</span>
+                    {{/if}}
                     <span class="fam-selected-label" title="{{sc.name}}">{{sc.name}}</span>
                   </div>
                   <div class="fam-ts-track-actions">
-                    <button type="button" class="fam-icon-btn" data-action="moveSoundscapeUp"
-                            data-zone="activation" data-index="{{sc.index}}"
-                            {{#if sc.isFirst}}disabled{{/if}} title="Move Up">
-                      <i class="fa-solid fa-chevron-up"></i>
-                    </button>
-                    <button type="button" class="fam-icon-btn" data-action="moveSoundscapeDown"
-                            data-zone="activation" data-index="{{sc.index}}"
-                            {{#if sc.isLast}}disabled{{/if}} title="Move Down">
-                      <i class="fa-solid fa-chevron-down"></i>
-                    </button>
                     <button type="button" class="fam-icon-btn fam-danger"
-                            data-action="removeSoundscape" data-zone="activation" data-soundscape-id="{{sc.id}}" title="Remove">
+                            data-action="removeSoundscape" data-zone="activation" data-soundscape-id="{{sc.id}}"
+                            title="{{localize 'FAM.Common.Remove'}}" aria-label="{{localize 'FAM.Common.Remove'}}">
                       <i class="fa-solid fa-xmark"></i>
                     </button>
                   </div>
@@ -96,13 +208,12 @@
       </section>
 
       <!-- Bottom: Per-Scene Combat Start Drop Zone -->
-      <section class="fam-editor-col fam-sc-dropzone {{#if activeZoneIsCombat}}is-active-zone{{/if}}"
-               data-zone="combat">
-        <header class="fam-col-header fam-zone-header" data-action="selectZone" data-zone="combat">
+      <section class="fam-editor-col fam-sc-dropzone" data-zone="combat">
+        <header class="fam-col-header">
           <div class="fam-col-header-row">
             <h4><i class="fa-solid fa-swords"></i> {{localize "FAM.Automation.CombatStartZone"}}</h4>
-            <small class="fam-zone-hint">{{localize "FAM.Automation.ClickBadgeToCycle"}}</small>
           </div>
+          <small class="fam-zone-hint">{{localize "FAM.Automation.ClickBadgeToCycle"}}</small>
         </header>
 
         <div class="fam-col-scroll">
@@ -111,26 +222,19 @@
               {{#each combatSoundscapes as |sc|}}
                 <li class="fam-selected-item fam-ts-track-row" style="border-left: 3px solid {{sc.categoryColor}};">
                   <div class="fam-selected-top">
-                    <button type="button" class="fam-badge fam-badge-btn {{sc.modeCssClass}}"
-                            data-action="cycleCombatItemMode" data-soundscape-id="{{sc.id}}"
+                    <select class="fam-combat-mode-select" data-soundscape-id="{{sc.id}}"
+                            aria-label="{{localize 'FAM.Automation.CombatMode'}}: {{sc.name}}"
                             title="{{sc.modeTitle}}">
-                      {{sc.modeLabel}}
-                    </button>
+                      <option value="replacePrimary" {{#if sc.isReplacePrimary}}selected{{/if}}>{{localize "FAM.Automation.CombatModeReplacePrimary"}}</option>
+                      <option value="replaceAll" {{#if sc.isReplaceAll}}selected{{/if}}>{{localize "FAM.Automation.CombatModeReplaceAll"}}</option>
+                      <option value="layer" {{#if sc.isLayer}}selected{{/if}}>{{localize "FAM.Soundscapes.Layer"}}</option>
+                    </select>
                     <span class="fam-selected-label" title="{{sc.name}}">{{sc.name}}</span>
                   </div>
                   <div class="fam-ts-track-actions">
-                    <button type="button" class="fam-icon-btn" data-action="moveSoundscapeUp"
-                            data-zone="combat" data-index="{{sc.index}}"
-                            {{#if sc.isFirst}}disabled{{/if}} title="Move Up">
-                      <i class="fa-solid fa-chevron-up"></i>
-                    </button>
-                    <button type="button" class="fam-icon-btn" data-action="moveSoundscapeDown"
-                            data-zone="combat" data-index="{{sc.index}}"
-                            {{#if sc.isLast}}disabled{{/if}} title="Move Down">
-                      <i class="fa-solid fa-chevron-down"></i>
-                    </button>
                     <button type="button" class="fam-icon-btn fam-danger"
-                            data-action="removeSoundscape" data-zone="combat" data-soundscape-id="{{sc.id}}" title="Remove">
+                            data-action="removeSoundscape" data-zone="combat" data-soundscape-id="{{sc.id}}"
+                            title="{{localize 'FAM.Common.Remove'}}" aria-label="{{localize 'FAM.Common.Remove'}}">
                       <i class="fa-solid fa-xmark"></i>
                     </button>
                   </div>
@@ -145,42 +249,7 @@
         </div>
       </section>
     </div>
-
-    <!-- Right: Searchable Soundscapes Library (Drag into either zone or Click +) -->
-    <section class="fam-editor-col">
-      <header class="fam-col-header">
-        <h4><i class="fa-solid fa-music"></i> {{localize "FAM.Automation.SoundscapeLibraryHeader"}}</h4>
-        <input type="search" class="fam-lib-search" name="soundscapeSearch" value="{{soundscapeSearch}}"
-               placeholder="{{localize 'FAM.Soundscapes.SearchPlaceholder'}}" autocomplete="off">
-      </header>
-
-      <div class="fam-col-scroll">
-        {{#if librarySoundscapes.length}}
-          <ul class="fam-scene-lib-list">
-            {{#each librarySoundscapes as |sc|}}
-              <li class="fam-sc-lib-item" draggable="true" data-soundscape-id="{{sc.id}}">
-                <span class="fam-scene-lib-name" title="{{sc.name}}">
-                  <i class="{{sc.categoryIcon}}" style="color: {{sc.categoryColor}};"></i>
-                  {{sc.name}}
-                </span>
-                {{#if sc.inActiveZone}}
-                  <span class="fam-sc-added-check" title="In selected section"><i class="fa-solid fa-check"></i></span>
-                {{else}}
-                  <button type="button" class="fam-icon-btn" data-action="addSoundscape"
-                          data-soundscape-id="{{sc.id}}" title="{{localize 'FAM.Automation.AddSoundscape'}}">
-                    <i class="fa-solid fa-plus"></i>
-                  </button>
-                {{/if}}
-              </li>
-            {{/each}}
-          </ul>
-        {{else}}
-          <div class="fam-empty-state fam-empty-sm">
-            <p>{{localize "FAM.Soundscapes.NoMatches"}}</p>
-          </div>
-        {{/if}}
-      </div>
-    </section>
+    {{/if}}
   </div>
 
   <footer class="fam-editor-footer">

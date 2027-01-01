@@ -14,7 +14,7 @@ Hooks.once("init", () => {
     editable: [{ key: "KeyM", modifiers: ["Control"] }],
     restricted: true,
     onDown: () => {
-      AudioManagerApp.open({ tab: "soundscapes", toggle: true });
+      AudioManagerApp.open({ tab: "tracksets", toggle: true });
       return true;
     }
   });
@@ -31,7 +31,8 @@ Hooks.once("init", () => {
   });
 });
 
-Hooks.once("ready", () => {
+Hooks.once("ready", async () => {
+  await AudioManagerStore.migrateIfNeeded();
   AudioEngine.registerSocket();
   AudioEngine.registerTrackSetInterceptor();
   TriggerManager.registerHooks();
@@ -42,9 +43,14 @@ Hooks.once("ready", () => {
   if (mod) {
     mod.api = {
       open: opts => AudioManagerApp.open(opts),
+      playTrackSet: (id, opts) => AudioEngine.playTrackSet(id, opts),
+      playTracklist: (id, opts) => AudioEngine.playTrackSet(id, opts),
+      stopTrackSet: id => AudioEngine.stopTrackSet(id),
+      stopTracklist: id => AudioEngine.stopTrackSet(id),
       playSoundscape: (id, opts) => AudioEngine.playSoundscape(id, opts),
       toggleLayer: id => AudioEngine.toggleLayer(id),
       playStinger: id => AudioEngine.playStinger(id),
+      playSfx: id => AudioEngine.playStinger(id),
       stopAll: opts => AudioEngine.stopAll(opts),
       store: AudioManagerStore
     };

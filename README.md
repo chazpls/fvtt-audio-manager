@@ -1,66 +1,83 @@
 # Foundry Audio Manager
 
-A Foundry VTT v14 module for building reusable multi-layer soundscapes, virtual track sets, and a one-shot sound effects (SFX) soundboard directly from your existing Foundry playlists, with crossfading, a live mixer, hotbar macros, and scene and combat automation.
+A Foundry VTT v14 module that turns your existing playlists into a live GM audio console. Mix music, ambience, and weather on a category-based board, save mixes as one-click soundscapes, fire sound effects from a soundboard, automate audio for scenes and combat, and bulk-import audio files without leaving the window.
 
 ## Overview
 
-Managing layered audio in Foundry's default **Playlists** sidebar gets cluttered fast. **Foundry Audio Manager** gives GMs a dedicated panel built for how sessions are actually prepped and run:
+Foundry Audio Manager gives GMs a dedicated window to easily manage music, ambience, and sound effects during your game:
 
-- **No duplicate tracks or copy-pasted playlists:** Reuse tracks and playlists you've already uploaded across multiple **Soundscapes** and virtual **Track Sets**, so the same track can live in both *Regular Combat* and *Boss Combat* without configuring it twice.
-- **Pre-made soundscapes or live layering:** Bundle music and ambience into a single one-click soundscape ahead of time, or layer weather, crowd noise, and music together on the fly with smart crossfading.
-- **Multi-track SFX stingers:** Search your audio library to fire one-shot sound effects, or chain multiple tracks with per-track start delays (for example, a rockslide with *rumbling*, a 3-second delay, and a *crash*).
-- **Drag-and-drop hotbar macros:** Drag any Audio Manager tab, soundscape, or stinger onto the Foundry macro bar to create a macro, automatically organized into an **Audio Manager** folder in your **Macros** sidebar.
-- **Unified scene and combat automation:** Trigger multiple soundscapes simultaneously on scene activation or combat start, with per-scene combat overrides and automatic restoration when combat ends.
+- **Mix live on the Mixing Board:** Sort your tracklists into category columns (Music, Ambience, Weather) so you can swap the music while the rain keeps playing.
+- **Create layered soundscape presets:** Combine tracklists with custom volume balances for one-click scene audio, or save a live mix as a preset on the spot.
+- **No duplicate tracks:** Reuse tracks you've already uploaded across as many tracklists and soundscapes as you want.
+- **Import in bulk:** Bring in whole folders of audio files—or upload them from your computer—straight into Foundry playlists in one step.
 
 ## At a glance
 
 | Feature | What it does |
 | --- | --- |
-| **Soundscapes** | Combine playlists, individual tracks, and track sets with categories, `#tags`, per-item volume, crossfade duration, and GM-only **Preview (Local)**. |
-| **Track Sets** | Reusable virtual playlists (shuffle or sequential) built from tracks across any of your Foundry playlists. |
-| **SFX / Stingers** | Single or multi-track combo sound effects with per-track delays, channel routing (`interface`, `environment`, `music`), custom icons and colors, and synced multi-client playback. |
-| **Live Mixer** | Persistent bar to adjust volume, mute, skip tracks in a track set, or stop active tracks and stingers. |
-| **Automation** | Searchable scene and soundscape libraries (with a **Shown in Navigation only** filter), per-scene **Combat Start** rules (**Replace Primary**, **Replace All**, or **Layer**), and fallback to a default combat trigger. |
-| **Keyboard shortcuts** | **Ctrl+M** (**Soundscapes**) and **Ctrl+Alt+M** (**SFX / Stingers**), configurable in Foundry's **Configure Controls**. |
+| **Mixing Board** | Play, swap, and layer tracklists across category columns during a session. |
+| **Tracklists** | Reusable shuffle or sequential pools built from tracks in any of your Foundry playlists. |
+| **Soundscapes** | Saved multi-layer mixes of tracklists (and optional one-off tracks) with custom volumes. |
+| **SFX** | A soundboard for one-shot or delayed multi-track sound effects synced to all players. |
+| **Live Mixer** | A persistent footer bar to balance volumes, mute, skip, or fade out active audio. |
+| **Automation** | Automatically trigger tracklists when a scene activates or combat starts, and optionally restore your previous mix when combat ends. |
+| **Import** | Bulk-import new tracks from your Foundry Data folder or upload files directly from your computer. |
+| **Hotbar macros** | Drag any tab, tracklist, soundscape, or sound effect onto Foundry's macro hotbar. |
 
 ## Installation
 
-> **Requirements:** Foundry VTT v14 (GM permissions required to manage world audio).
+> **Requirements:** Foundry VTT v14. You need GM permissions to manage world audio.
 
-1. In Foundry VTT, open the **Add-on Modules** tab and click **Install Module**.
-2. Paste the following URL into the **Manifest URL** field at the bottom of the window:
+1. In Foundry VTT, open the **Add-on Modules** tab and select **Install Module**.
+2. Paste this URL into the **Manifest URL** field:
    ```text
    https://github.com/chazpls/fvtt-audio-manager/releases/latest/download/module.json
    ```
-3. Click **Install**, then enable **Foundry Audio Manager** in your world's **Manage Modules** settings.
+3. Select **Install**, then turn on **Foundry Audio Manager** in your world's **Manage Modules** settings.
 
 ## Quick start
 
-1. **Open Audio Manager:** Use any of these options:
-   - Click **Audio Manager** in the **Playlists** sidebar header.
-   - Click **Audio Manager** under the **Ambient Sounds** scene controls.
-   - Press **Ctrl+M** (**Soundscapes**) or **Ctrl+Alt+M** (**SFX / Stingers**).
-2. **Build your audio:**
-   - **Soundscapes** tab: Click **New Soundscape**, add playlists, tracks, or track sets from your Foundry library, balance levels with **Preview (Local)**, and click **Save Soundscape**.
-   - **Track Sets** tab: Click **New Track Set** to build a shuffle or sequential pool of tracks you can reuse across soundscapes.
-   - **SFX / Stingers** tab: Click **+** next to any track in the **Audio Library** panel (or click **New Stinger**) to create a one-shot or multi-track delayed combo stinger.
-   - **Automation** tab: Configure a default combat trigger, or click **+ Scene Activation Trigger** to assign activation and per-scene combat soundscapes to a scene.
-3. **Macros and API (optional):** Drag any tab, soundscape card, or stinger tile onto your hotbar to create a macro, or call the module API directly:
-   ```js
-   const fam = game.modules.get("foundry-audio-manager").api;
+### Open Audio Manager
 
-   // Open or toggle a specific tab
-   fam.open({ tab: "soundscapes", toggle: true });
+Use any of these options:
 
-   // Inspect IDs from your saved library
-   console.log(fam.store.getSoundscapes(), fam.store.getStingers());
+- Select **Audio Manager** in the **Playlists** sidebar header.
+- Select **Audio Manager** under the **Ambient Sounds** scene controls.
+- Press **Ctrl+M** to open the **Mixing Board**, or **Ctrl+Alt+M** to open **SFX**. You can rebind both in **Configure Controls**.
 
-   // Trigger playback (replace placeholders with IDs from store)
-   fam.playSoundscape("<soundscape-id>");
-   fam.toggleLayer("<soundscape-id>");
-   fam.playStinger("<stinger-id>");
-   fam.stopAll({ fadeMs: 1000 });
-   ```
+### Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| **/** | Focus the search box on the current tab. |
+| **Escape** | Clear the focused search box. |
+| **Shift+click** on **Play** or **Swap** | Replace all active tracklists. |
+| **Shift+click** on **+ All** in **Quick Add** | Add each track in a playlist as its own tracklist. |
+| **Shift+click** on a playing sound effect | Play it again on top instead of stopping it. |
+
+To see these in the app, select the **?** button next to the tabs.
+
+## Module API
+
+Drag items to the hotbar for the simplest macros, or call the API directly from a script macro or another module:
+
+```js
+const fam = game.modules.get("foundry-audio-manager").api;
+
+// Open or toggle a tab: "tracksets", "soundscapes", "stingers", "automation", or "import"
+fam.open({ tab: "tracksets", toggle: true });
+
+// Look up IDs from your saved library
+console.log(fam.store.getTracklists(), fam.store.getSoundscapes(), fam.store.getSfx());
+
+// Control playback (replace the placeholders with IDs from the store)
+fam.playTracklist("<tracklist-id>");
+fam.stopTracklist("<tracklist-id>");
+fam.playSoundscape("<soundscape-id>");
+fam.toggleLayer("<soundscape-id>");
+fam.playSfx("<sfx-id>");
+fam.stopAll({ fadeMs: 1000 });
+```
 
 ## License
 

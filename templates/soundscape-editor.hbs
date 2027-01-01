@@ -1,108 +1,152 @@
 <div class="fam-editor-root">
-  <div class="fam-editor-meta">
+  <div class="fam-editor-meta fam-editor-meta-3">
     <div class="fam-field">
       <label for="fam-sc-name">{{localize "FAM.Editor.Name"}}</label>
-      <input id="fam-sc-name" type="text" name="name" value="{{draft.name}}" required placeholder="e.g. Boss Combat">
-    </div>
-
-    <div class="fam-field">
-      <label for="fam-sc-cat">{{localize "FAM.Editor.Category"}}</label>
-      <select id="fam-sc-cat" name="categoryId">
-        <option value="">{{localize "FAM.Categories.Uncategorized"}}</option>
-        {{#each categories as |cat|}}
-          <option value="{{cat.id}}" {{#if cat.selected}}selected{{/if}}>{{cat.name}}</option>
-        {{/each}}
-      </select>
+      <input id="fam-sc-name" type="text" name="name" value="{{draft.name}}" required placeholder="e.g. Rainy Tavern">
     </div>
 
     <div class="fam-field">
       <label for="fam-sc-tags">{{localize "FAM.Editor.Tags"}}</label>
-      <input id="fam-sc-tags" type="text" name="tags" value="{{draft.tagsText}}" placeholder="combat, boss, intense">
+      <div class="fam-tag-chip-box">
+        {{#each draft.tags as |tag|}}
+          <span class="fam-tag">
+            #{{tag}}
+            <button type="button" class="fam-tag-remove" data-action="removeTag" data-tag="{{tag}}"
+                    title="{{localize 'FAM.Soundscapes.RemoveTag'}}" aria-label="{{localize 'FAM.Soundscapes.RemoveTag'}}: {{tag}}">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </span>
+        {{/each}}
+        <input id="fam-sc-tags" type="text" class="fam-tag-chip-input" name="tagEntry"
+               placeholder="{{localize 'FAM.Editor.TagsPlaceholder'}}" autocomplete="off">
+      </div>
     </div>
 
     <div class="fam-field fam-field-sm">
-      <label for="fam-sc-fade">{{localize "FAM.Editor.FadeMs"}}</label>
-      <input id="fam-sc-fade" type="number" name="fadeMs" min="0" max="15000" step="100" value="{{draft.fadeMs}}">
+      <label for="fam-sc-fade">{{localize "FAM.Editor.FadeSec"}}</label>
+      <input id="fam-sc-fade" type="number" name="fadeSec" min="0" max="15" step="0.1" value="{{fadeSec}}">
     </div>
   </div>
 
   <div class="fam-editor-columns">
-    <!-- Left: Reusable Track Sets + Foundry Audio Library -->
+    <!-- Left: Reusable Track Sets OR One-Off Audio Library -->
     <section class="fam-editor-col">
       <header class="fam-col-header">
         <div class="fam-col-header-row">
-          <h4><i class="fa-solid fa-book-open"></i> {{localize "FAM.Editor.LibraryHeader"}}</h4>
-          <button type="button" class="fam-btn fam-btn-xs fam-btn-primary" data-action="createTrackSet">
-            <i class="fa-solid fa-list-ul"></i> {{localize "FAM.Editor.AddTrackSet"}}
-          </button>
+          <div class="fam-lib-source-tabs" role="tablist">
+            <button type="button" class="fam-btn fam-btn-xs {{#unless isAudioTab}}fam-btn-primary{{else}}fam-btn-secondary{{/unless}}"
+                    data-action="setLibraryTab" data-lib-tab="tracksets" role="tab" aria-selected="{{#unless isAudioTab}}true{{else}}false{{/unless}}">
+              <i class="fa-solid fa-sliders"></i> {{localize "FAM.Editor.TrackSetsLibraryHeader"}}
+            </button>
+            <button type="button" class="fam-btn fam-btn-xs {{#if isAudioTab}}fam-btn-primary{{else}}fam-btn-secondary{{/if}}"
+                    data-action="setLibraryTab" data-lib-tab="audio" role="tab" aria-selected="{{#if isAudioTab}}true{{else}}false{{/if}}"
+                    title="{{localize 'FAM.Editor.OneOffLibraryHint'}}">
+              <i class="fa-solid fa-book-open"></i> {{localize "FAM.Editor.OneOffLibraryTab"}}
+            </button>
+          </div>
+          {{#unless isAudioTab}}
+            <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary" data-action="createTrackSet"
+                    title="{{localize 'FAM.Editor.AddTrackSet'}}" aria-label="{{localize 'FAM.Editor.AddTrackSet'}}">
+              <i class="fa-solid fa-plus"></i>
+            </button>
+          {{/unless}}
         </div>
         <input type="search" class="fam-lib-search" value="{{librarySearch}}"
-               placeholder="{{localize 'FAM.Editor.LibrarySearch'}}" autocomplete="off">
+               placeholder="{{#if isAudioTab}}{{localize 'FAM.Editor.LibrarySearch'}}{{else}}{{localize 'FAM.Editor.TrackSetsLibrarySearch'}}{{/if}}" autocomplete="off">
       </header>
 
       <div class="fam-col-scroll">
-        {{#if trackSets.length}}
-          <div class="fam-lib-section">
-            <div class="fam-lib-section-label">
-              <i class="fa-solid fa-list-ul"></i> {{localize "FAM.Tabs.TrackSets"}}
+        {{#if isAudioTab}}
+          <p class="fam-hint fam-oneoff-hint">{{localize "FAM.Editor.OneOffLibraryHint"}}</p>
+          {{#if audioPlaylists.length}}
+            {{#each audioPlaylists as |pl|}}
+              <details class="fam-lib-playlist" data-playlist-id="{{pl.id}}" {{#if pl.isOpen}}open{{/if}}>
+                <summary class="fam-lib-playlist-header" title="{{#if pl.folderPath}}{{pl.folderPath}} / {{/if}}{{pl.name}}">
+                  <span class="fam-lib-playlist-title">
+                    {{#if pl.folderLabel}}
+                      <span class="fam-lib-folder"><i class="fa-regular fa-folder"></i> {{pl.folderLabel}}</span>
+                    {{/if}}
+                    <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
+                  </span>
+                  <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary"
+                          data-action="addOneOffPlaylist" data-playlist-id="{{pl.id}}"
+                          title="{{localize 'FAM.Editor.AddOneOffPlaylistTitle'}}">
+                    <i class="fa-solid fa-plus"></i> {{localize "FAM.Common.All"}}
+                  </button>
+                </summary>
+                <ul class="fam-lib-sounds">
+                  {{#each pl.sounds as |snd|}}
+                    <li class="fam-lib-sound">
+                      <span class="fam-lib-sound-name">{{snd.name}}</span>
+                      <span class="fam-lib-sound-right">
+                        <button type="button" class="fam-icon-btn {{#if snd.isPreviewing}}is-previewing{{/if}}"
+                                data-action="previewLibraryTrack" data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                title="{{#if snd.isPreviewing}}{{localize 'FAM.Editor.StopPreview'}}{{else}}{{localize 'FAM.Editor.Preview'}}{{/if}}"
+                                aria-label="{{localize 'FAM.Editor.Preview'}}: {{snd.name}}">
+                          <i class="fa-solid {{#if snd.isPreviewing}}fa-stop{{else}}fa-play{{/if}}"></i>
+                        </button>
+                        {{#if snd.isAdded}}
+                          <span class="fam-sc-added-check" title="{{localize 'FAM.Editor.AlreadyAdded'}}">
+                            <i class="fa-solid fa-check"></i>
+                          </span>
+                        {{else}}
+                          <button type="button" class="fam-icon-btn" data-action="addOneOffTrack"
+                                  data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
+                                  title="{{localize 'FAM.Editor.AddOneOffTrackTitle'}}"
+                                  aria-label="{{localize 'FAM.Editor.AddOneOffTrackTitle'}}: {{snd.name}}">
+                            <i class="fa-solid fa-plus"></i>
+                          </button>
+                        {{/if}}
+                      </span>
+                    </li>
+                  {{/each}}
+                </ul>
+              </details>
+            {{/each}}
+          {{else}}
+            <div class="fam-empty-state fam-empty-sm">
+              <p>{{#if hasLibraryPlaylists}}{{localize "FAM.Common.LibraryNoMatches"}}{{else}}{{localize "FAM.Common.LibraryEmpty"}}{{/if}}</p>
             </div>
+          {{/if}}
+        {{else}}
+          {{#if trackSets.length}}
             <ul class="fam-lib-sounds fam-lib-tracksets">
               {{#each trackSets as |ts|}}
                 <li class="fam-lib-sound">
                   <span class="fam-lib-sound-name" title="{{ts.name}} ({{ts.trackCount}} tracks)">
-                    <i class="fa-solid {{#if ts.isShuffle}}fa-shuffle{{else}}fa-arrow-down-short-wide{{/if}}"></i>
+                    <i class="{{ts.categoryIcon}}" style="color: {{ts.categoryColor}};"></i>
                     {{ts.name}}
                     <small>({{ts.trackCount}})</small>
                   </span>
                   <div class="fam-lib-item-btns">
                     <button type="button" class="fam-icon-btn" data-action="editTrackSet"
-                            data-trackset-id="{{ts.id}}" title="{{localize 'FAM.TrackSets.TitleEdit'}}">
+                            data-trackset-id="{{ts.id}}" title="{{localize 'FAM.TrackSets.TitleEdit'}}"
+                            aria-label="{{localize 'FAM.TrackSets.TitleEdit'}}: {{ts.name}}">
                       <i class="fa-solid fa-pen"></i>
                     </button>
-                    <button type="button" class="fam-icon-btn" data-action="addTrackSet"
-                            data-trackset-id="{{ts.id}}" title="Add Track Set">
-                      <i class="fa-solid fa-plus"></i>
-                    </button>
+                    {{#if ts.isAdded}}
+                      <span class="fam-sc-added-check" title="{{localize 'FAM.Common.Added'}}"><i class="fa-solid fa-check"></i></span>
+                    {{else}}
+                      <button type="button" class="fam-icon-btn" data-action="addTrackSet"
+                              data-trackset-id="{{ts.id}}" title="{{localize 'FAM.Common.Add'}}"
+                              aria-label="{{localize 'FAM.Common.Add'}}: {{ts.name}}">
+                        <i class="fa-solid fa-plus"></i>
+                      </button>
+                    {{/if}}
                   </div>
                 </li>
               {{/each}}
             </ul>
-          </div>
-        {{/if}}
-
-        <div class="fam-lib-section">
-          <div class="fam-lib-section-label">
-            <i class="fa-solid fa-list-music"></i> Foundry Playlists
-          </div>
-          {{#each playlists as |pl|}}
-            <div class="fam-lib-playlist">
-              <div class="fam-lib-playlist-header">
-                <span class="fam-lib-playlist-name"><i class="fa-solid fa-list-music"></i> {{pl.name}}</span>
-                <button type="button" class="fam-btn fam-btn-xs fam-btn-secondary"
-                        data-action="addPlaylist" data-playlist-id="{{pl.id}}"
-                        title="{{localize 'FAM.Editor.AddPlaylist'}}">
-                  <i class="fa-solid fa-plus"></i> {{localize "FAM.Editor.WholePlaylist"}}
-                </button>
-              </div>
-              <ul class="fam-lib-sounds">
-                {{#each pl.sounds as |snd|}}
-                  <li class="fam-lib-sound">
-                    <span class="fam-lib-sound-name">{{snd.name}}</span>
-                    <button type="button" class="fam-icon-btn" data-action="addSound"
-                            data-playlist-id="{{pl.id}}" data-sound-id="{{snd.id}}"
-                            title="{{localize 'FAM.Editor.AddSound'}}">
-                      <i class="fa-solid fa-plus"></i>
-                    </button>
-                  </li>
-                {{/each}}
-              </ul>
+          {{else}}
+            <div class="fam-empty-state fam-empty-sm">
+              <p>{{#if hasAnyTrackSets}}{{localize "FAM.TrackSets.NoMatches"}}{{else}}{{localize "FAM.Editor.TrackSetsLibraryEmpty"}}{{/if}}</p>
             </div>
-          {{/each}}
-        </div>
+          {{/if}}
+        {{/if}}
       </div>
     </section>
 
-    <!-- Right: Selected Soundscape Items -->
+    <!-- Right: Included Track Sets & Volume Balance -->
     <section class="fam-editor-col">
       <header class="fam-col-header">
         <h4><i class="fa-solid fa-layer-group"></i> {{localize "FAM.Editor.ItemsHeader"}} ({{items.length}})</h4>
@@ -112,25 +156,38 @@
         {{#if items.length}}
           <ul class="fam-selected-list">
             {{#each items as |item|}}
-              <li class="fam-selected-item" data-item-id="{{item.id}}">
+              <li class="fam-selected-item {{#if item.isMissing}}is-missing{{/if}}" data-item-id="{{item.id}}">
                 <div class="fam-selected-top">
-                  {{#if item.isTrackSet}}
-                    <span class="fam-badge fam-badge-ts">{{localize "FAM.Editor.TrackSet"}}</span>
-                  {{else if item.isPlaylist}}
-                    <span class="fam-badge fam-badge-pl">{{localize "FAM.Editor.WholePlaylist"}}</span>
+                  {{#if item.isMissing}}
+                    <span class="fam-badge fam-badge-warn">{{localize "FAM.Common.Missing"}}</span>
+                  {{else if item.isPresetOnly}}
+                    <span class="fam-badge fam-badge-tr" title="{{localize 'FAM.TrackSets.PresetOnlyHint'}}">{{localize "FAM.TrackSets.PresetOnlyBadge"}}</span>
+                  {{else if item.categoryName}}
+                    <span class="fam-badge fam-badge-ts" style="border: 1px solid {{item.categoryColor}};">{{item.categoryName}}</span>
                   {{else}}
-                    <span class="fam-badge fam-badge-tr">{{localize "FAM.Editor.SingleTrack"}}</span>
+                    <span class="fam-badge fam-badge-ts">{{localize "FAM.Editor.TrackSet"}}</span>
                   {{/if}}
 
                   <span class="fam-selected-label" title="{{item.label}}">{{item.label}}</span>
 
+                  {{#if item.isPresetOnly}}
+                    <select class="fam-preset-cat-select" data-item-id="{{item.id}}" title="{{localize 'FAM.Editor.Category'}}">
+                      <option value="">{{localize "FAM.Categories.Uncategorized"}}</option>
+                      {{#each item.categoryOptions as |opt|}}
+                        <option value="{{opt.id}}" {{#if opt.selected}}selected{{/if}}>{{opt.name}}</option>
+                      {{/each}}
+                    </select>
+                  {{/if}}
+
                   {{#if item.trackSetId}}
                     <button type="button" class="fam-icon-btn" data-action="editTrackSet"
-                            data-trackset-id="{{item.trackSetId}}" title="{{localize 'FAM.TrackSets.TitleEdit'}}">
+                            data-trackset-id="{{item.trackSetId}}" title="{{localize 'FAM.TrackSets.TitleEdit'}}"
+                            aria-label="{{localize 'FAM.TrackSets.TitleEdit'}}: {{item.label}}">
                       <i class="fa-solid fa-pen"></i>
                     </button>
                   {{/if}}
-                  <button type="button" class="fam-icon-btn fam-danger" data-action="removeItem" data-item-id="{{item.id}}">
+                  <button type="button" class="fam-icon-btn fam-danger" data-action="removeItem" data-item-id="{{item.id}}"
+                          title="{{localize 'FAM.Editor.RemoveItem'}}" aria-label="{{localize 'FAM.Editor.RemoveItem'}}: {{item.label}}">
                     <i class="fa-solid fa-xmark"></i>
                   </button>
                 </div>
@@ -143,17 +200,10 @@
                   <label class="fam-inline-vol">
                     <span>{{localize "FAM.Editor.Volume"}}</span>
                     <input type="range" class="fam-item-volume" min="0" max="1" step="0.01"
-                           value="{{item.sliderValue}}" data-item-id="{{item.id}}">
+                           value="{{item.sliderValue}}" data-item-id="{{item.id}}"
+                           aria-label="{{localize 'FAM.Mixer.VolumeFor' name=item.label}}">
                     <span class="fam-volume-pct">{{item.volumePercent}}%</span>
                   </label>
-
-                  {{#if item.isSound}}
-                    <label class="fam-checkbox-label">
-                      <input type="checkbox" class="fam-item-repeat" data-item-id="{{item.id}}"
-                             {{#if item.repeat}}checked{{/if}}>
-                      <span>{{localize "FAM.Editor.Loop"}}</span>
-                    </label>
-                  {{/if}}
                 </div>
               </li>
             {{/each}}
@@ -168,7 +218,7 @@
   </div>
 
   <footer class="fam-editor-footer fam-stinger-footer">
-    <button type="button" class="fam-btn {{#if isPreviewing}}fam-btn-danger-sm{{else}}fam-btn-secondary{{/if}}" data-action="togglePreview">
+    <button type="button" class="fam-btn {{#if isPreviewing}}fam-btn-preview-active{{else}}fam-btn-secondary{{/if}}" data-action="togglePreview">
       <i class="fa-solid {{#if isPreviewing}}fa-stop{{else}}fa-headphones{{/if}}"></i>
       {{#if isPreviewing}}{{localize "FAM.Editor.StopPreview"}}{{else}}{{localize "FAM.Editor.Preview"}}{{/if}}
     </button>
