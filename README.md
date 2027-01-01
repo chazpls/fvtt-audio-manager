@@ -1,6 +1,8 @@
 # Foundry Audio Manager
 
-A Foundry VTT v14 module that turns your existing playlists into a live GM audio console. Mix music, ambience, and weather on a category-based board, save mixes as one-click soundscapes, fire sound effects from a soundboard, automate audio for scenes and combat, and bulk-import audio files without leaving the window.
+A Foundry VTT v14 module that turns your existing playlists into a live GM audio console. Mix music, ambience, and weather on a category-based board, save mixes as one-click soundscapes, fire sound effects from a soundboard, automate audio for scenes and combat, and bulk-import audio files.
+
+![Foundry Audio Manager Mixing Board showing Music, Ambience, and Weather columns with active tracklists and the Live Mixer footer](docs/images/mixing-board.jpg)
 
 ## Overview
 
@@ -9,7 +11,7 @@ Foundry Audio Manager gives GMs a dedicated window to easily manage music, ambie
 - **Mix live on the Mixing Board:** Sort your tracklists into category columns (Music, Ambience, Weather) so you can swap the music while the rain keeps playing.
 - **Create layered soundscape presets:** Combine tracklists with custom volume balances for one-click scene audio, or save a live mix as a preset on the spot.
 - **No duplicate tracks:** Reuse tracks you've already uploaded across as many tracklists and soundscapes as you want.
-- **Import in bulk:** Bring in whole folders of audio files—or upload them from your computer—straight into Foundry playlists in one step.
+- **Import in bulk:** Bring in whole folders of audio files straight into Foundry playlists in one step.
 
 ## At a glance
 
@@ -23,6 +25,25 @@ Foundry Audio Manager gives GMs a dedicated window to easily manage music, ambie
 | **Automation** | Automatically trigger tracklists when a scene activates or combat starts, and optionally restore your previous mix when combat ends. |
 | **Import** | Bulk-import new tracks from your Foundry Data folder or upload files directly from your computer. |
 | **Hotbar macros** | Drag any tab, tracklist, soundscape, or sound effect onto Foundry's macro hotbar. |
+
+## Screenshots
+
+<details>
+<summary>More screenshots (SFX soundboard, automation, and bulk import)</summary>
+
+### SFX soundboard
+
+![SFX soundboard showing categorized sound effect tiles with custom icons and the collapsed Live Mixer bar](docs/images/sfx-soundboard.jpg)
+
+### Scene and combat automation
+
+![Scene Activation Trigger editor showing the Scenes Library, Tracklists picker, and Scene Activation and Combat Start trigger lists](docs/images/scene-automation.jpg)
+
+### Bulk audio import
+
+![Import tab showing subfolder filter pills, target playlist and audio channel defaults, and staged audio tracks ready to import](docs/images/bulk-import.jpg)
+
+</details>
 
 ## Installation
 
