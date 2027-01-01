@@ -1,6 +1,6 @@
 # Foundry Audio Manager
 
-A Foundry VTT v14 module that turns your existing playlists into a live GM audio console. Mix music, ambience, and weather on a category-based board, save mixes as one-click soundscapes, fire sound effects from a soundboard, automate audio for scenes and combat, and bulk-import audio files.
+A Foundry VTT v14 module that overhauls the management of sounds in your game via a GM audio console. Mix music, ambience, and weather on a category-based board, save mixes as one-click soundscapes, fire sound effects from a soundboard, automate audio for scenes and combat, and bulk-import audio files.
 
 ![Foundry Audio Manager Mixing Board showing Music, Ambience, and Weather columns with active tracklists and the Live Mixer footer](docs/images/mixing-board.jpg)
 
